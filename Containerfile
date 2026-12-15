@@ -1,3 +1,6 @@
+FROM scratch AS ctx
+COPY . /
+
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45
 
 ### MODIFICATIONS
