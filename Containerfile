@@ -1,6 +1,9 @@
+# Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx
-COPY . /
+COPY build_files /
+COPY system_files /system_files
 
+# Base Image
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45
 
 ### MODIFICATIONS
