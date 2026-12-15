@@ -15,3 +15,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 
 ### LINTING
 RUN bootc container lint
+
+# Install and activate Project Poiema Plymouth boot splash
+COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
+RUN plymouth-set-default-theme -R poiema

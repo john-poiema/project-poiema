@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Project Poiema
+Description=Project Poiema Boot Splash with Flowing Ribbons & Progress Bar
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/poiema
+ScriptFile=/usr/share/plymouth/themes/poiema/poiema.script
