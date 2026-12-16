@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Folded-ribbon P stem -->
+  <path fill="currentColor" d="M16 8 L28 8 L28 56 L16 50 Z"/>
+  <!-- Upper ribbon loop -->
+  <path fill="currentColor" fill-opacity="0.82" d="M28 8 L44 8 C51 8 55 13 55 20 C55 27 51 32 44 32 L28 32 L28 22 L42 22 C44.5 22 46 21 46 19.5 C46 18 44.5 17 42 17 L28 17 Z"/>
+  <!-- Fold crease highlight -->
+  <polygon fill="currentColor" fill-opacity="0.55" points="28,32 39,32 28,41"/>
+</svg>
