@@ -5,22 +5,12 @@ Window.SetBackgroundBottomColor(0.11, 0.11, 0.11);
 screen_w = Window.GetWidth();
 screen_h = Window.GetHeight();
 
-// --- 1. Background Flowing Ribbons (Scaled to Full Monitor) ---
-bg_frame_count = 60;
-for (i = 0; i < bg_frame_count; i++) {
-    if (i < 10)
-        name = "bg-frames/bg-00" + i + ".png";
-    else if (i < 100)
-        name = "bg-frames/bg-0" + i + ".png";
-    else
-        name = "bg-frames/bg-" + i + ".png";
-
-    raw_bg = Image(name);
-    bg_frames[i] = raw_bg.Scale(screen_w, screen_h);
-}
+// --- 1. Static Background Ribbons (Scaled to Full Monitor) ---
+raw_bg = Image("bg-frames/bg-000.png");
+scaled_bg = raw_bg.Scale(screen_w, screen_h);
 
 bg_sprite = Sprite();
-bg_sprite.SetImage(bg_frames[0]);
+bg_sprite.SetImage(scaled_bg);
 bg_sprite.SetPosition(0, 0, 1);
 
 // --- 2. Static High-DPI Logo (Centered) ---
@@ -32,7 +22,7 @@ logo_x = (screen_w - logo_img.GetWidth()) / 2;
 logo_y = (screen_h * 0.43) - (logo_img.GetHeight() / 2);
 logo_sprite.SetPosition(logo_x, logo_y, 10);
 
-// --- 3. Matching Gradient Progress Bar ---
+// --- 3. Animated Gradient Progress Bar ---
 bar_bg_img   = Image("bar-bg.png");
 bar_fill_img = Image("bar-fill.png");
 
@@ -86,20 +76,7 @@ fun boot_progress_callback(duration, progress) {
 }
 Plymouth.SetBootProgressFunction(boot_progress_callback);
 
-// --- 5. Background Ribbon Animation Loop (~25 FPS) ---
-tick = 0;
-current_bg = 0;
-
-fun refresh_callback() {
-    tick++;
-    if (tick % 2 == 0) {
-        current_bg = (current_bg + 1) % bg_frame_count;
-        bg_sprite.SetImage(bg_frames[current_bg]);
-    }
-}
-Plymouth.SetRefreshFunction(refresh_callback);
-
-// --- 6. LUKS Disk Encryption Password Prompt ---
+// --- 5. LUKS Disk Encryption Password Prompt ---
 prompt_sprite  = Sprite();
 bullets_sprite = Sprite();
 
