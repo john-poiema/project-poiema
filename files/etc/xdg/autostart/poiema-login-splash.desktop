@@ -2,7 +2,5 @@
 Type=Application
 Name=Project Poiema Login Splash
 Comment=Post-login desktop initialization splash screen
-Exec=/usr/local/bin/poiema-login-splash
-OnlyShowIn=COSMIC;
-X-GNOME-Autostart-Phase=Initialization
+Exec=/usr/bin/poiema-login-splash
 NoDisplay=true
