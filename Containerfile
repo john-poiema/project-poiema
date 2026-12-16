@@ -30,6 +30,14 @@ COPY files/etc/skel/.config/cosmic /etc/skel/.config/cosmic
 
 RUN chmod 0755 /usr/bin/poiema-apply-theme
 ### LINTING
+# Assign full-color Poiema P icon to COSMIC's native App Library launcher button
+COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg
+RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
+    if [ -f /usr/share/applications/com.system76.CosmicAppLibrary.desktop ]; then \
+        sed -i 's|^Icon=.*|Icon=poiema-launcher|' /usr/share/applications/com.system76.CosmicAppLibrary.desktop && \
+        sed -i 's|^Exec=.*|Exec=cosmic-app-library|' /usr/share/applications/com.system76.CosmicAppLibrary.desktop; \
+    fi
+
 RUN bootc container lint
 
 # Project Poiema visual desktop layout picker
@@ -43,15 +51,3 @@ RUN chmod 0755 /usr/bin/poiema-layout-picker && \
 COPY files/usr/share/icons/hicolor/scalable/apps/*.svg /usr/share/icons/hicolor/scalable/apps/
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     if [ -f /usr/share/applications/com.system76.CosmicAppLibrary.desktop ]; then \
-        sed -i 's/^Icon=.*/Icon=poiema-launcher-symbolic/' /usr/share/applications/com.system76.CosmicAppLibrary.desktop; \
-    fi
-
-# Project Poiema custom Start Menu with integrated Logout/Power footer
-COPY files/usr/bin/poiema-start-menu /usr/bin/poiema-start-menu
-COPY files/usr/share/applications/poiema-start-menu.desktop /usr/share/applications/poiema-start-menu.desktop
-
-RUN chmod 0755 /usr/bin/poiema-start-menu && \
-    if [ -f /usr/share/applications/com.system76.CosmicAppLibrary.desktop ]; then \
-        sed -i 's|^Exec=.*|Exec=/usr/bin/poiema-start-menu|' /usr/share/applications/com.system76.CosmicAppLibrary.desktop; \
-    fi && \
-    update-desktop-database /usr/share/applications || true

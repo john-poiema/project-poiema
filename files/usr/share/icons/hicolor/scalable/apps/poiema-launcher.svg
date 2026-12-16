@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Single Continuous Blue-to-Cyan Ribbon Bowl Gradient -->
+    <linearGradient id="singleBowlGrad" x1="14%" y1="30%" x2="86%" y2="72%">
+      <stop offset="0%" stop-color="#0A4EC2"/>
+      <stop offset="28%" stop-color="#1E88F5"/>
+      <stop offset="52%" stop-color="#4FD8FF"/>
+      <stop offset="76%" stop-color="#1668D4"/>
+      <stop offset="100%" stop-color="#38C6FF"/>
+    </linearGradient>
+
+    <!-- Upper Specular Sheen Along the Single Ribbon -->
+    <linearGradient id="topSheenGrad" x1="20%" y1="22%" x2="78%" y2="42%">
+      <stop offset="0%" stop-color="#7CE2FF" stop-opacity="0.0"/>
+      <stop offset="46%" stop-color="#A6EEFF" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#29B6F6" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Sweeping Golden-Amber Stem Gradient with Cyan-Blue Tip -->
+    <linearGradient id="goldStemGrad" x1="56%" y1="45%" x2="12%" y2="86%">
+      <stop offset="0%" stop-color="#FFDC62"/>
+      <stop offset="46%" stop-color="#FBC02D"/>
+      <stop offset="74%" stop-color="#E5A220"/>
+      <stop offset="88%" stop-color="#589BB8"/>
+      <stop offset="100%" stop-color="#1A8CE0"/>
+    </linearGradient>
+
+    <!-- Soft Bevel Highlight on Golden Stem -->
+    <linearGradient id="goldBevelGrad" x1="52%" y1="46%" x2="22%" y2="76%">
+      <stop offset="0%" stop-color="#FFF5BA" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#FFE082" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#FBC02D" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Warm Radial Glow Behind Four-Point Star -->
+    <radialGradient id="starGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1.0"/>
+      <stop offset="24%" stop-color="#FFF3B0" stop-opacity="0.82"/>
+      <stop offset="56%" stop-color="#FFD54F" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FFD54F" stop-opacity="0.0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- 1. Single Continuous Blue Ribbon Bowl -->
+  <path d="M 118,306
+           C 116,212 196,148 302,148
+           C 406,148 476,198 476,262
+           C 476,324 404,368 308,368
+           C 246,368 196,348 164,310
+           L 194,270
+           C 224,298 264,312 310,312
+           C 382,312 432,286 432,254
+           C 432,216 378,188 300,188
+           C 218,188 152,232 118,306 Z"
+        fill="url(#singleBowlGrad)"/>
+
+  <!-- Subtle Specular Highlight Along Top Curve -->
+  <path d="M 152,252
+           C 188,190 264,164 342,172
+           C 396,178 434,202 452,234
+           C 426,204 384,188 332,186
+           C 256,183 190,208 152,252 Z"
+        fill="url(#topSheenGrad)"/>
+
+  <!-- 2. Sweeping Golden-Amber Stem with Blue Tip -->
+  <path d="M 272,246
+           C 226,286 202,336 178,386
+           C 156,430 108,450 56,434
+           C 44,430 34,422 28,414
+           C 54,412 74,392 94,356
+           C 126,296 168,244 272,246 Z"
+        fill="url(#goldStemGrad)"/>
+
+  <!-- Soft Bevel Highlight on Golden Stem -->
+  <path d="M 256,250
+           C 214,282 184,322 154,368
+           C 138,392 118,410 92,418
+           C 112,404 128,382 144,354
+           C 172,304 206,266 256,250 Z"
+        fill="url(#goldBevelGrad)"/>
+
+  <!-- 3. Centered Four-Point Star & Ambient Halo -->
+  <circle cx="326" cy="248" r="54" fill="url(#starGlow)"/>
+  <path d="M 326,192
+           L 330,244
+           L 382,248
+           L 330,252
+           L 326,304
+           L 322,252
+           L 270,248
+           L 322,244 Z"
+        fill="#FFFFFF"/>
+</svg>

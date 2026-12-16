@@ -1,5 +1,5 @@
 Some([
     "com.system76.CosmicAppletLauncher",
+    "com.system76.CosmicAppletPower",
     "com.system76.CosmicAppletWorkspaces",
-    "com.system76.CosmicAppList",
 ])

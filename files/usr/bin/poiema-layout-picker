@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
-import subprocess
-import gi
-
+import subprocess, gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, Gdk
 
 LAYOUTS = [
-    {"id": "easy-read", "title": "Easy Read", "subtitle": "Large bottom bar & high-contrast light mode", "bar_pos": "bottom-thick", "dark": False},
-    {"id": "horizon", "title": "Horizon", "subtitle": "Top bar & floating bottom pill dock", "bar_pos": "top-and-dock", "dark": False},
-    {"id": "breeze", "title": "Breeze", "subtitle": "Clean single bottom taskbar & light mode", "bar_pos": "bottom-standard", "dark": False},
-    {"id": "ember", "title": "Ember", "subtitle": "Top bar, floating left dock & dark mode", "bar_pos": "left-dock-dark", "dark": True},
+    ("easy-read", "Easy Read", "Extra-large bottom bar & left-aligned icons", "bottom-thick-left", False),
+    ("horizon", "Horizon", "Top bar & floating bottom pill dock", "top-and-dock", False),
+    ("breeze", "Breeze", "Slim translucent taskbar & centered icons", "bottom-slim-center", False),
+    ("ember", "Ember", "Top bar, floating left dock & dark mode", "left-dock-dark", True),
 ]
 
 CSS = b"""
-.layout-card { border-radius: 12px; padding: 12px; border: 2px solid alpha(@borders, 0.7); background-color: @card_bg_color; transition: all 150ms ease; }
-.layout-card:hover { border-color: alpha(@accent_bg_color, 0.5); }
+.layout-card { border-radius: 12px; padding: 12px; border: 2px solid alpha(@borders, 0.7); background-color: @card_bg_color; }
 .layout-card.selected { border-color: @accent_bg_color; background-color: alpha(@accent_bg_color, 0.12); }
-.preview-screen-light { border-radius: 8px; border: 1px solid alpha(@borders, 0.8); background: linear-gradient(180deg, #9ec5eb 0%, #dcebfb 100%); min-height: 56px; }
-.preview-screen-dark { border-radius: 8px; border: 1px solid #3a3a3c; background: linear-gradient(180deg, #161d2f 0%, #242d42 100%); min-height: 56px; }
-.preview-bar-light { background-color: rgba(255, 255, 255, 0.92); border-radius: 4px; }
-.preview-bar-dark { background-color: rgba(30, 34, 44, 0.92); border-radius: 4px; }
-.preview-pill-light { background-color: rgba(255, 255, 255, 0.92); border-radius: 8px; }
-.preview-pill-dark { background-color: rgba(30, 34, 44, 0.90); border-radius: 8px; }
+.screen-light { border-radius: 8px; border: 1px solid alpha(@borders, 0.8); background: linear-gradient(180deg, #9ec5eb 0%, #dcebfb 100%); min-height: 56px; }
+.screen-dark { border-radius: 8px; border: 1px solid #3a3a3c; background: linear-gradient(180deg, #161d2f 0%, #242d42 100%); min-height: 56px; }
+.bar-solid { background-color: rgba(255, 255, 255, 0.96); border-radius: 4px; }
+.bar-glass { background-color: rgba(255, 255, 255, 0.78); border-radius: 4px; }
+.bar-dark { background-color: rgba(30, 34, 44, 0.92); border-radius: 4px; }
+.pill-light { background-color: rgba(255, 255, 255, 0.92); border-radius: 8px; }
+.pill-dark { background-color: rgba(30, 34, 44, 0.90); border-radius: 8px; }
+.icons-accent { background-color: #2b7de9; border-radius: 3px; }
 """
 
 class PoiemaLayoutPicker(Adw.Application):
@@ -36,113 +35,72 @@ class PoiemaLayoutPicker(Adw.Application):
         provider.load_from_data(CSS)
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
-        win = Adw.ApplicationWindow(application=self)
-        win.set_title("Project Poiema Desktop Layout")
-        win.set_default_size(620, 460)
+        win = Adw.ApplicationWindow(application=self, title="Project Poiema Desktop Layout", default_size=(620, 460))
+        tv = Adw.ToolbarView()
+        hdr = Adw.HeaderBar()
+        done = Gtk.Button(label="Done", css_classes=["suggested-action"])
+        done.connect("clicked", lambda _b: win.close())
+        hdr.pack_end(done)
+        tv.add_top_bar(hdr)
 
-        toolbar_view = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-
-        done_btn = Gtk.Button(label="Done")
-        done_btn.add_css_class("suggested-action")
-        done_btn.connect("clicked", lambda _b: win.close())
-        header.pack_end(done_btn)
-        toolbar_view.add_top_bar(header)
-
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=12, margin_bottom=16, margin_start=20, margin_end=20)
-        heading = Gtk.Label(label="Choose Desktop Layout", xalign=0)
-        heading.add_css_class("title-2")
-        main_box.append(heading)
-
-        subheading = Gtk.Label(label="Click any preset below to apply it immediately", xalign=0)
-        subheading.add_css_class("dim-label")
-        main_box.append(subheading)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_top=12, margin_bottom=16, margin_start=20, margin_end=20)
+        box.append(Gtk.Label(label="Choose Desktop Layout", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Click any preset below to apply it immediately", xalign=0, css_classes=["dim-label"]))
 
         grid = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True, row_homogeneous=True, vexpand=True)
         first_radio = None
-        for idx, item in enumerate(LAYOUTS):
-            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-            card_box.add_css_class("layout-card")
-
-            top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for idx, (lid, title, sub, pos, dark) in enumerate(LAYOUTS):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, css_classes=["layout-card"])
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             radio = Gtk.CheckButton()
             if first_radio is None:
                 first_radio = radio
             else:
                 radio.set_group(first_radio)
-            radio.connect("toggled", self.on_radio_toggled, item["id"])
-            top_row.append(radio)
+            radio.connect("toggled", self.on_toggle, lid)
+            row.append(radio)
 
-            text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            title_lbl = Gtk.Label(label=item["title"], xalign=0)
-            title_lbl.add_css_class("heading")
-            sub_lbl = Gtk.Label(label=item["subtitle"], xalign=0, wrap=True)
-            sub_lbl.add_css_class("caption")
-            sub_lbl.add_css_class("dim-label")
-            text_box.append(title_lbl)
-            text_box.append(sub_lbl)
-            top_row.append(text_box)
-
-            card_box.append(top_row)
-            card_box.append(self.build_preview(item))
+            tbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tbox.append(Gtk.Label(label=title, xalign=0, css_classes=["heading"]))
+            tbox.append(Gtk.Label(label=sub, xalign=0, wrap=True, css_classes=["caption", "dim-label"]))
+            row.append(tbox)
+            card.append(row)
+            card.append(self.build_preview(pos, dark))
 
             click = Gtk.GestureClick()
             click.connect("pressed", lambda _g, _n, _x, _y, r=radio: r.set_active(True))
-            card_box.add_controller(click)
+            card.add_controller(click)
+            self.cards[lid] = card
+            grid.attach(card, idx % 2, idx // 2, 1, 1)
 
-            self.cards[item["id"]] = card_box
-            grid.attach(card_box, idx % 2, idx // 2, 1, 1)
-
-        main_box.append(grid)
-        toolbar_view.set_content(main_box)
-        win.set_content(toolbar_view)
+        box.append(grid)
+        tv.set_content(box)
+        win.set_content(tv)
         win.present()
 
-    def build_preview(self, item):
-        overlay = Gtk.Overlay()
-        screen = Gtk.Box()
-        screen.add_css_class("preview-screen-dark" if item["dark"] else "preview-screen-light")
-        overlay.set_child(screen)
-        pos = item["bar_pos"]
-        if pos == "bottom-thick":
-            bar = Gtk.Box(valign=Gtk.Align.END)
-            bar.set_size_request(-1, 14)
-            bar.add_css_class("preview-bar-light")
-            overlay.add_overlay(bar)
+    def build_preview(self, pos, dark):
+        ov = Gtk.Overlay()
+        ov.set_child(Gtk.Box(css_classes=["screen-dark" if dark else "screen-light"]))
+        if pos == "bottom-thick-left":
+            b = Gtk.Box(valign=Gtk.Align.END, css_classes=["bar-solid"]); b.set_size_request(-1, 16); ov.add_overlay(b)
+            ic = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.END, margin_start=6, margin_bottom=3, css_classes=["icons-accent"]); ic.set_size_request(86, 10); ov.add_overlay(ic)
         elif pos == "top-and-dock":
-            top = Gtk.Box(valign=Gtk.Align.START)
-            top.set_size_request(-1, 7)
-            top.add_css_class("preview-bar-light")
-            overlay.add_overlay(top)
-            dock = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=4)
-            dock.set_size_request(104, 11)
-            dock.add_css_class("preview-pill-light")
-            overlay.add_overlay(dock)
-        elif pos == "bottom-standard":
-            bar = Gtk.Box(valign=Gtk.Align.END)
-            bar.set_size_request(-1, 10)
-            bar.add_css_class("preview-bar-light")
-            overlay.add_overlay(bar)
+            t = Gtk.Box(valign=Gtk.Align.START, css_classes=["bar-glass"]); t.set_size_request(-1, 7); ov.add_overlay(t)
+            d = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=4, css_classes=["pill-light"]); d.set_size_request(104, 11); ov.add_overlay(d)
+        elif pos == "bottom-slim-center":
+            b = Gtk.Box(valign=Gtk.Align.END, css_classes=["bar-glass"]); b.set_size_request(-1, 10); ov.add_overlay(b)
+            ic = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=2, css_classes=["icons-accent"]); ic.set_size_request(74, 6); ov.add_overlay(ic)
         elif pos == "left-dock-dark":
-            top = Gtk.Box(valign=Gtk.Align.START)
-            top.set_size_request(-1, 7)
-            top.add_css_class("preview-bar-dark")
-            overlay.add_overlay(top)
-            left = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, margin_start=5, margin_top=6)
-            left.set_size_request(11, 36)
-            left.add_css_class("preview-pill-dark")
-            overlay.add_overlay(left)
-        return overlay
+            t = Gtk.Box(valign=Gtk.Align.START, css_classes=["bar-dark"]); t.set_size_request(-1, 7); ov.add_overlay(t)
+            l = Gtk.Box(halign=Gtk.Align.START, valign=Gtk.Align.CENTER, margin_start=5, margin_top=6, css_classes=["pill-dark"]); l.set_size_request(11, 36); ov.add_overlay(l)
+        return ov
 
-    def on_radio_toggled(self, button, layout_id):
-        if button.get_active() and self.selected_id != layout_id:
-            self.selected_id = layout_id
-            for cid, widget in self.cards.items():
-                if cid == layout_id:
-                    widget.add_css_class("selected")
-                else:
-                    widget.remove_css_class("selected")
-            subprocess.Popen(["/usr/bin/poiema-apply-theme", layout_id])
+    def on_toggle(self, btn, lid):
+        if btn.get_active() and self.selected_id != lid:
+            self.selected_id = lid
+            for cid, w in self.cards.items():
+                w.add_css_class("selected") if cid == lid else w.remove_css_class("selected")
+            subprocess.Popen(["/usr/bin/poiema-apply-theme", lid])
 
 if __name__ == "__main__":
     PoiemaLayoutPicker().run(None)
