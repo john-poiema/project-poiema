@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+import gi
+import os
+import pwd
+import subprocess
+import time
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gtk, Gdk, GLib
+
+BG_IMAGE = "/usr/share/poiema/splash/splash-bg-4k.png"
+APP_VERSION = "v2.4.0"
+
+CSS = f"""
+window.poiema-splash {{
+    background-image: url("file://{BG_IMAGE}");
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}}
+.auth-pill {{
+    background-color: rgba(15, 25, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    padding: 6px 18px;
+    color: #E2E8F0;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: 1.5px;
+}}
+.welcome-text {{
+    color: #CBD5E1;
+    font-size: 16px;
+    margin-top: 8px;
+}}
+.status-text {{
+    color: #E2E8F0;
+    font-size: 15px;
+    margin-bottom: 10px;
+}}
+progressbar.poiema-bar trough {{
+    min-height: 10px;
+    border-radius: 999px;
+    background-color: rgba(15, 23, 42, 0.75);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+}}
+progressbar.poiema-bar progress {{
+    min-height: 10px;
+    border-radius: 999px;
+    background-image: linear-gradient(90deg, #00C6FF 0%, #38BDF8 55%, #FBBF24 100%);
+}}
+.user-pill {{
+    background-color: rgba(15, 25, 42, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 999px;
+    padding: 6px 18px;
+    color: #CBD5E1;
+    font-size: 13px;
+}}
+.footer-text {{
+    color: rgba(203, 213, 225, 0.65);
+    font-size: 12px;
+    margin-top: 6px;
+}}
+"""
+
+def get_user_info():
+    pw = pwd.getpwuid(os.getuid())
+    gecos = pw.pw_gecos.split(",")[0].strip()
+    display_name = gecos.split()[0] if gecos else pw.pw_name
+    account_label = f"{pw.pw_name}@{os.uname().nodename}"
+    return display_name, account_label
+
+class PoiemaSplashApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="org.projectpoiema.LoginSplash")
+        self.progress = 0.0
+        self.start_time = time.monotonic()
+
+    def do_activate(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        display_name, account_label = get_user_info()
+
+        win = Adw.ApplicationWindow(application=self)
+        win.add_css_class("poiema-splash")
+        win.set_decorated(False)
+        win.fullscreen()
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.set_margin_top(56)
+        root.set_margin_bottom(40)
+        root.set_halign(Gtk.Align.FILL)
+        root.set_valign(Gtk.Align.FILL)
+
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER)
+        auth_pill = Gtk.Label(label="✓  AUTHENTICATED")
+        auth_pill.add_css_class("auth-pill")
+        welcome = Gtk.Label(label=f"Welcome back, {display_name}")
+        welcome.add_css_class("welcome-text")
+        top_box.append(auth_pill)
+        top_box.append(welcome)
+
+        spacer = Gtk.Box()
+        spacer.set_vexpand(True)
+
+        bottom_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER)
+        status = Gtk.Label(label="Preparing your desktop...")
+        status.add_css_class("status-text")
+
+        self.bar = Gtk.ProgressBar()
+        self.bar.add_css_class("poiema-bar")
+        self.bar.set_size_request(520, -1)
+
+        user_pill = Gtk.Label(label=account_label)
+        user_pill.add_css_class("user-pill")
+        user_pill.set_margin_top(36)
+
+        footer = Gtk.Label(label=f"{APP_VERSION}  •  © Project Poiema")
+        footer.add_css_class("footer-text")
+
+        bottom_box.append(status)
+        bottom_box.append(self.bar)
+        bottom_box.append(user_pill)
+        bottom_box.append(footer)
+
+        root.append(top_box)
+        root.append(spacer)
+        root.append(bottom_box)
+
+        win.set_content(root)
+        win.present()
+
+        GLib.timeout_add(40, self.on_tick, win)
+
+    def cosmic_ready(self):
+        res = subprocess.run(["pgrep", "-x", "cosmic-panel"], capture_output=True)
+        return res.returncode == 0
+
+    def on_tick(self, win):
+        elapsed = time.monotonic() - self.start_time
+        ready = self.cosmic_ready()
+
+        if ready and elapsed >= 2.2:
+            self.progress = min(1.0, self.progress + 0.08)
+        else:
+            self.progress = min(0.85, self.progress + 0.015)
+
+        self.bar.set_fraction(self.progress)
+
+        if self.progress >= 1.0 or elapsed >= 5.0:
+            win.close()
+            self.quit()
+            return False
+        return True
+
+if __name__ == "__main__":
+    app = PoiemaSplashApp()
+    app.run(None)
