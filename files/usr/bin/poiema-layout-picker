@@ -14,13 +14,14 @@ LAYOUTS = [
 ]
 
 CSS = b"""
-.layout-card { border-radius: 12px; padding: 14px; border: 2px solid alpha(@borders, 0.7); background-color: @card_bg_color; transition: all 150ms ease; }
+.layout-card { border-radius: 12px; padding: 12px; border: 2px solid alpha(@borders, 0.7); background-color: @card_bg_color; transition: all 150ms ease; }
 .layout-card:hover { border-color: alpha(@accent_bg_color, 0.5); }
 .layout-card.selected { border-color: @accent_bg_color; background-color: alpha(@accent_bg_color, 0.08); }
-.preview-screen-light { border-radius: 8px; border: 1px solid alpha(@borders, 0.8); background: linear-gradient(180deg, #dce8f5 0%, #eef4fa 100%); min-height: 76px; }
-.preview-screen-dark { border-radius: 8px; border: 1px solid #3a3a3c; background: linear-gradient(180deg, #252629 0%, #1c1d1f 100%); min-height: 76px; }
+.preview-screen-light { border-radius: 8px; border: 1px solid alpha(@borders, 0.8); background: linear-gradient(180deg, #dce8f5 0%, #eef4fa 100%); min-height: 64px; }
+.preview-screen-dark { border-radius: 8px; border: 1px solid #3a3a3c; background: linear-gradient(180deg, #252629 0%, #1c1d1f 100%); min-height: 64px; }
 .preview-bar { background-color: rgba(45, 50, 58, 0.88); border-radius: 4px; }
 .preview-dock { background-color: rgba(255, 255, 255, 0.85); border-radius: 6px; }
+.bottom-action-bar { padding: 12px 24px; border-top: 1px solid alpha(@borders, 0.5); background-color: @window_bg_color; }
 """
 
 class PoiemaLayoutPicker(Adw.Application):
@@ -36,13 +37,12 @@ class PoiemaLayoutPicker(Adw.Application):
 
         win = Adw.ApplicationWindow(application=self)
         win.set_title("Project Poiema Desktop Layout")
-        win.set_default_size(600, 440)
-        win.set_resizable(False)
+        win.set_default_size(640, 520)
 
         toolbar_view = Adw.ToolbarView()
         toolbar_view.add_top_bar(Adw.HeaderBar())
 
-        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16, margin_top=16, margin_bottom=20, margin_start=24, margin_end=24)
+        main_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=16, margin_start=24, margin_end=24)
         heading = Gtk.Label(label="Choose Desktop Layout", xalign=0)
         heading.add_css_class("title-2")
         main_box.append(heading)
@@ -54,7 +54,7 @@ class PoiemaLayoutPicker(Adw.Application):
         grid = Gtk.Grid(column_spacing=14, row_spacing=14, column_homogeneous=True, row_homogeneous=True, vexpand=True)
         first_radio = None
         for idx, item in enumerate(LAYOUTS):
-            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            card_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             card_box.add_css_class("layout-card")
             if item["id"] == self.selected_id:
                 card_box.add_css_class("selected")
@@ -90,7 +90,12 @@ class PoiemaLayoutPicker(Adw.Application):
             grid.attach(card_box, idx % 2, idx // 2, 1, 1)
 
         main_box.append(grid)
+        toolbar_view.set_content(main_box)
+
+        # Pinned bottom action bar so buttons are never clipped
         btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10, halign=Gtk.Align.END)
+        btn_row.add_css_class("bottom-action-bar")
+
         cancel_btn = Gtk.Button(label="Cancel")
         cancel_btn.connect("clicked", lambda _b: win.close())
         btn_row.append(cancel_btn)
@@ -100,8 +105,7 @@ class PoiemaLayoutPicker(Adw.Application):
         apply_btn.connect("clicked", self.on_apply_clicked, win)
         btn_row.append(apply_btn)
 
-        main_box.append(btn_row)
-        toolbar_view.set_content(main_box)
+        toolbar_view.add_bottom_bar(btn_row)
         win.set_content(toolbar_view)
         win.present()
 
@@ -113,30 +117,30 @@ class PoiemaLayoutPicker(Adw.Application):
         pos = item["bar_pos"]
         if pos == "bottom-thick":
             bar = Gtk.Box(valign=Gtk.Align.END)
-            bar.set_size_request(-1, 16)
+            bar.set_size_request(-1, 14)
             bar.add_css_class("preview-bar")
             overlay.add_overlay(bar)
         elif pos == "bottom-center":
             bar = Gtk.Box(valign=Gtk.Align.END)
-            bar.set_size_request(-1, 12)
+            bar.set_size_request(-1, 10)
             bar.add_css_class("preview-bar")
             overlay.add_overlay(bar)
         elif pos == "top-and-dock":
             top = Gtk.Box(valign=Gtk.Align.START)
-            top.set_size_request(-1, 8)
+            top.set_size_request(-1, 7)
             top.add_css_class("preview-bar")
             overlay.add_overlay(top)
             dock = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.END, margin_bottom=4)
-            dock.set_size_request(110, 12)
+            dock.set_size_request(100, 10)
             dock.add_css_class("preview-dock")
             overlay.add_overlay(dock)
         elif pos == "left-dock-dark":
             top = Gtk.Box(valign=Gtk.Align.START)
-            top.set_size_request(-1, 8)
+            top.set_size_request(-1, 7)
             top.add_css_class("preview-bar")
             overlay.add_overlay(top)
-            left = Gtk.Box(halign=Gtk.Align.START, margin_top=8)
-            left.set_size_request(14, -1)
+            left = Gtk.Box(halign=Gtk.Align.START, margin_top=7)
+            left.set_size_request(12, -1)
             left.add_css_class("preview-bar")
             overlay.add_overlay(left)
         return overlay
