@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Poiema Menu
+GenericName=Application Menu
+Comment=Open the Project Poiema start menu with pinned apps, search, and logout controls
+Exec=/usr/bin/poiema-start-menu
+Icon=poiema-launcher-symbolic
+Terminal=false
+Categories=System;
+Keywords=menu;start;apps;logout;power;poiema;
