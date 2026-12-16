@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PRESET="${1:-}"
+THEME_DIR="/usr/share/poiema/themes/${PRESET}"
+TARGET_DIR="${HOME}/.config/cosmic"
+
+if [[ -z "$PRESET" || ! -d "$THEME_DIR" ]]; then
+    echo "Usage: poiema-apply-theme <easy-read|horizon|breeze|ember>"
+    exit 1
+fi
+
+mkdir -p "$TARGET_DIR"
+
+# Clear previous panel, dock, mode, and background configs so old settings do not bleed through
+rm -rf "${TARGET_DIR}"/com.system76.CosmicPanel* \
+       "${TARGET_DIR}"/com.system76.CosmicTheme.Mode \
+       "${TARGET_DIR}"/com.system76.CosmicBackground
+
+# Copy the chosen preset into the active user configuration
+cp -r "${THEME_DIR}/." "${TARGET_DIR}/"
+
+# Reload cosmic-panel to apply layout and height changes immediately
+pkill -HUP cosmic-panel || true
+echo "Applied Project Poiema theme: ${PRESET}"

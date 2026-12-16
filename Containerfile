@@ -23,5 +23,11 @@ RUN dnf install -y plymouth-plugin-script && \
     KERNEL_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core | head -n 1) && \
     dracut --no-hostonly --kver "$KERNEL_VERSION" --reproducible -v --add ostree -f "/lib/modules/$KERNEL_VERSION/initramfs.img"
 
+# Project Poiema desktop themes, switcher, and default user layout
+COPY files/usr/share/poiema/themes /usr/share/poiema/themes
+COPY files/usr/bin/poiema-apply-theme /usr/bin/poiema-apply-theme
+COPY files/etc/skel/.config/cosmic /etc/skel/.config/cosmic
+
+RUN chmod 0755 /usr/bin/poiema-apply-theme
 ### LINTING
 RUN bootc container lint
