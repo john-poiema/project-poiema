@@ -1,1 +1,4 @@
-Some([])
+Some([
+    "com.system76.CosmicAppletLauncher",
+    "com.system76.CosmicAppletWorkspaces",
+])
