@@ -31,3 +31,10 @@ COPY files/etc/skel/.config/cosmic /etc/skel/.config/cosmic
 RUN chmod 0755 /usr/bin/poiema-apply-theme
 ### LINTING
 RUN bootc container lint
+
+# Project Poiema visual desktop layout picker
+COPY files/usr/bin/poiema-layout-picker /usr/bin/poiema-layout-picker
+COPY files/usr/share/applications/poiema-layout-picker.desktop /usr/share/applications/poiema-layout-picker.desktop
+
+RUN chmod 0755 /usr/bin/poiema-layout-picker && \
+    update-desktop-database /usr/share/applications || true
