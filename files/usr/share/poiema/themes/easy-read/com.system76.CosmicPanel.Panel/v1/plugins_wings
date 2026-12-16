@@ -1,6 +1,6 @@
 Some((
     [
-        "com.system76.CosmicAppletAppLibrary",
+        "com.system76.CosmicPanelAppButton",
         "com.system76.CosmicAppletPower",
         "com.system76.CosmicAppList",
     ],
