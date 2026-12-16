@@ -37,11 +37,6 @@ COPY files/usr/share/applications/poiema-layout-picker.desktop /usr/share/applic
 RUN chmod 0755 /usr/bin/poiema-layout-picker && \
     update-desktop-database /usr/share/applications || true
 
-# Install Poiema P symbolic icon and assign it to the COSMIC App Library applet
-COPY files/usr/share/icons/hicolor/scalable/apps/*.svg /usr/share/icons/hicolor/scalable/apps/
-RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
-    if [ -f /usr/share/applications/com.system76.CosmicAppLibrary.desktop ]; then \
-
 # Assign full-color Poiema P icon to COSMIC's native App Library launcher button
 COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
@@ -50,3 +45,4 @@ RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
         sed -i 's|^Exec=.*|Exec=cosmic-app-library|' /usr/share/applications/com.system76.CosmicAppLibrary.desktop; \
     fi
 
+RUN bootc container lint
