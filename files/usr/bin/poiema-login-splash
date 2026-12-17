@@ -2,7 +2,6 @@
 import gi
 import os
 import pwd
-import subprocess
 import time
 
 gi.require_version("Gtk", "4.0")
@@ -11,9 +10,11 @@ from gi.repository import Adw, Gtk, Gdk, GLib
 
 BG_IMAGE = "/usr/share/poiema/splash/splash-bg-4k.png"
 APP_VERSION = "v2.4.0"
+DURATION_SECONDS = 2.8  # How long the splash screen stays visible
 
 CSS = f"""
 window.poiema-splash {{
+    background-color: #050b18;
     background-image: url("file://{BG_IMAGE}");
     background-size: cover;
     background-position: center;
@@ -75,8 +76,7 @@ def get_user_info():
 class PoiemaSplashApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="org.projectpoiema.LoginSplash")
-        self.progress = 0.0
-        self.start_time = time.monotonic()
+        self.start_time = None
 
     def do_activate(self):
         provider = Gtk.CssProvider()
@@ -138,24 +138,15 @@ class PoiemaSplashApp(Adw.Application):
         win.set_content(root)
         win.present()
 
-        GLib.timeout_add(40, self.on_tick, win)
-
-    def cosmic_ready(self):
-        res = subprocess.run(["pgrep", "-x", "cosmic-panel"], capture_output=True)
-        return res.returncode == 0
+        self.start_time = time.monotonic()
+        GLib.timeout_add(30, self.on_tick, win)
 
     def on_tick(self, win):
         elapsed = time.monotonic() - self.start_time
-        ready = self.cosmic_ready()
+        fraction = min(1.0, elapsed / DURATION_SECONDS)
+        self.bar.set_fraction(fraction)
 
-        if ready and elapsed >= 2.2:
-            self.progress = min(1.0, self.progress + 0.08)
-        else:
-            self.progress = min(0.85, self.progress + 0.015)
-
-        self.bar.set_fraction(self.progress)
-
-        if self.progress >= 1.0 or elapsed >= 5.0:
+        if elapsed >= DURATION_SECONDS:
             win.close()
             self.quit()
             return False
