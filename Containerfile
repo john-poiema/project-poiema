@@ -47,4 +47,10 @@ RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
         fi; \
     done
 
+# Project Poiema post-login splash screen
+COPY files/usr/share/poiema/splash /usr/share/poiema/splash
+COPY files/usr/bin/poiema-login-splash /usr/bin/poiema-login-splash
+COPY files/etc/xdg/autostart/poiema-login-splash.desktop /etc/xdg/autostart/poiema-login-splash.desktop
+RUN chmod 0755 /usr/bin/poiema-login-splash
+
 RUN bootc container lint
