@@ -54,3 +54,7 @@ COPY files/etc/xdg/autostart/poiema-login-splash.desktop /etc/xdg/autostart/poie
 RUN chmod 0755 /usr/bin/poiema-login-splash
 
 RUN bootc container lint
+
+# Rebrand visible OS references to Project Poiema
+COPY build_files/rebrand.sh /tmp/rebrand.sh
+RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
