@@ -55,6 +55,9 @@ COPY files/usr/share/poiema/splash /usr/share/poiema/splash
 COPY files/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all
 RUN chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config
 
+# Retain Plymouth splash until greetd/cosmic-greeter takes over
+COPY files/etc/systemd/system/plymouth-quit.service.d /etc/systemd/system/plymouth-quit.service.d
+
 RUN bootc container lint
 
 # Rebrand visible OS references to Project Poiema
