@@ -50,10 +50,6 @@ RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
 
 # Project Poiema post-login splash screen
 COPY files/usr/share/poiema/splash /usr/share/poiema/splash
-COPY files/usr/bin/poiema-login-splash /usr/bin/poiema-login-splash
-COPY files/usr/lib/systemd/user/poiema-login-splash.service /usr/lib/systemd/user/poiema-login-splash.service
-RUN chmod 0755 /usr/bin/poiema-login-splash && \
-    systemctl --global enable poiema-login-splash.service
 
 # Brand COSMIC Greeter login screen background
 COPY files/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all

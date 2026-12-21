@@ -106,3 +106,18 @@ fun display_password_callback(prompt, bullets) {
 
 Plymouth.SetDisplayNormalFunction(display_normal_callback);
 Plymouth.SetDisplayPasswordFunction(display_password_callback);
+
+// Discreet branding callout near the bottom edge
+brand_image = Image.Text("PROJECT POIEMA", 0.80, 0.84, 0.90, 0.80, "Sans 12");
+slogan_image = Image.Text("Create • Explore • Belong", 0.62, 0.68, 0.78, 0.60, "Sans 10");
+
+brand_sprite = Sprite(brand_image);
+slogan_sprite = Sprite(slogan_image);
+
+brand_x = Window.GetX() + (Window.GetWidth() / 2) - (brand_image.GetWidth() / 2);
+brand_y = Window.GetY() + Window.GetHeight() - 78;
+brand_sprite.SetPosition(brand_x, brand_y, 100);
+
+slogan_x = Window.GetX() + (Window.GetWidth() / 2) - (slogan_image.GetWidth() / 2);
+slogan_y = brand_y + brand_image.GetHeight() + 6;
+slogan_sprite.SetPosition(slogan_x, slogan_y, 100);
