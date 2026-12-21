@@ -8,3 +8,4 @@ Icon=poiema-layout-picker
 Terminal=false
 Categories=Settings;DesktopSettings;
 Keywords=theme;layout;preset;easy read;horizon;breeze;ember;poiema;
+StartupWMClass=org.poiema.LayoutPicker
