@@ -1,7 +1,7 @@
 Some((
     [
-        "com.system76.CosmicPanelAppButton",
         "com.system76.CosmicAppletPower",
+        "com.system76.CosmicAppletWeather",
     ],
     [
         "com.system76.CosmicAppletStatusArea",
