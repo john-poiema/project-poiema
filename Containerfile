@@ -55,6 +55,10 @@ COPY files/usr/lib/systemd/user/poiema-login-splash.service /usr/lib/systemd/use
 RUN chmod 0755 /usr/bin/poiema-login-splash && \
     systemctl --global enable poiema-login-splash.service
 
+# Brand COSMIC Greeter login screen background
+COPY files/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all
+RUN chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config
+
 RUN bootc container lint
 
 # Rebrand visible OS references to Project Poiema
