@@ -1,7 +1,7 @@
 Some((
     [
         "com.system76.CosmicAppletPower",
-        "com.system76.CosmicAppletWeather",
+        "io.github.cosmic_utils.weather-applet",
     ],
     [
         "com.system76.CosmicAppletStatusArea",
