@@ -1,0 +1,12 @@
+[Unit]
+Description=Project Poiema Post-Login Splash Screen
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/poiema-login-splash
+Restart=no
+
+[Install]
+WantedBy=graphical-session.target

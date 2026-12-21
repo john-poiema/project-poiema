@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Project Poiema Login Splash
-Comment=Post-login desktop initialization splash screen
-Exec=/usr/bin/poiema-login-splash
-NoDisplay=true
