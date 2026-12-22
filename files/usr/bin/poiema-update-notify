@@ -29,8 +29,8 @@ echo "$STAGED_CHECKSUM" > "$CACHE_FILE"
 # Show a gentle, non-technical notification with a Restart Now action
 ACTION=$(notify-send \
     --app-name="Project Poiema" \
-    --icon="poiema-update-symbolic" \
-    --urgency="normal" \
+    --icon="/usr/share/icons/hicolor/128x128/status/poiema-update.png" \
+    --urgency="critical" \
     --action="reboot=Restart Now" \
     --action="later=Later" \
     "Your computer is ready for a quick update" \
