@@ -33,6 +33,7 @@ Because the system is image-based, a Poiema machine is never in a half-updated s
 - **Four desktop layouts**, switchable with the built-in **Poiema Desktop Layout** picker:
   - **Easy Read** — the flagship, and Poiema's own interface rather than a panel arrangement: a light, frosted, full-width bar with large, clearly labeled favorites that stay in sync with your pinned apps, and a floating status pill for network, sound, and battery. Designed from scratch for seniors and low-vision users — big targets, high contrast, nothing hidden in menus.
  <img width="1920" height="996" alt="image" src="https://github.com/user-attachments/assets/fd1dce87-edab-4056-b23f-facb8455748a" />
+
   - **Breeze** — a familiar, centered, taskbar-style layout similar to Windows 11.
   - **Ember** — an alternative panel/dock similar to Ubuntu.
   - **Horizon** — an alternative panel/dock similar to MacOS.
