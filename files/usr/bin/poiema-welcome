@@ -12,30 +12,33 @@ FLAG_FILE = Path.home() / ".config" / "poiema-welcome-done"
 
 CSS = """
 window {
-    background-color: #161b22;
-    color: #f0f6fc;
+    background-color: #f4f6f9;
+    color: #0f172a;
 }
 .welcome-title {
     font-size: 24px;
     font-weight: 700;
+    color: #0f172a;
 }
 .welcome-subtitle {
     font-size: 14px;
-    opacity: 0.8;
+    color: #475569;
 }
 .card {
-    background-color: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background-color: #ffffff;
+    border: 1px solid #cbd5e1;
     border-radius: 12px;
     padding: 14px 16px;
+    color: #0f172a;
 }
 .card-title {
     font-size: 16px;
     font-weight: 600;
+    color: #0f172a;
 }
 .card-desc {
     font-size: 13px;
-    opacity: 0.85;
+    color: #475569;
 }
 button.poiema-action {
     background-color: #2dd4bf;
