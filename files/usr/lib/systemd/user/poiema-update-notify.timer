@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for staged Project Poiema updates
+
+[Timer]
+OnStartupSec=10min
+OnUnitActiveSec=4h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

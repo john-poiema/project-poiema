@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CACHE_FILE="${XDG_CACHE_HOME:-$HOME/.cache}/poiema-update-notified"
+
+# Check rpm-ostree for a staged deployment and grab its checksum
+STAGED_CHECKSUM=$(rpm-ostree status --json 2>/dev/null | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+for dep in data.get("deployments", []):
+    if dep.get("staged"):
+        print(dep.get("checksum", ""))
+        break
+' || true)
+
+# Exit quietly if no update is staged
+if [[ -z "$STAGED_CHECKSUM" ]]; then
+    exit 0
+fi
+
+# Exit quietly if we already notified the user about this exact update
+if [[ -f "$CACHE_FILE" ]] && [[ "$(cat "$CACHE_FILE")" == "$STAGED_CHECKSUM" ]]; then
+    exit 0
+fi
+
+mkdir -p "$(dirname "$CACHE_FILE")"
+echo "$STAGED_CHECKSUM" > "$CACHE_FILE"
+
+# Show a gentle, non-technical notification with a Restart Now action
+ACTION=$(notify-send \
+    --app-name="Project Poiema" \
+    --icon="poiema-update-symbolic" \
+    --urgency="normal" \
+    --action="reboot=Restart Now" \
+    --action="later=Later" \
+    "Your computer is ready for a quick update" \
+    "Everything is already downloaded in the background. Restart whenever it's convenient to finish up.")
+
+if [[ "$ACTION" == "reboot" ]]; then
+    systemctl reboot
+fi

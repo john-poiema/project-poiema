@@ -1,0 +1,7 @@
+[Unit]
+Description=Project Poiema Gentle Restart Update Notification
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/poiema-update-notify
