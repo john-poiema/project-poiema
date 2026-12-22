@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Welcome to Project Poiema
+Comment=First-login setup guide
+Exec=/usr/bin/poiema-welcome --autostart
+Icon=poiema-launcher
+Terminal=false
+Type=Application
+X-GNOME-Autostart-enabled=true

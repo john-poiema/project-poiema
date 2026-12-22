@@ -83,6 +83,13 @@ COPY files/usr/lib/systemd/user/poiema-update-notify.service /usr/lib/systemd/us
 COPY files/usr/lib/systemd/user/poiema-update-notify.timer /usr/lib/systemd/user/poiema-update-notify.timer
 RUN chmod 0755 /usr/bin/poiema-update-notify && \
     systemctl --global enable poiema-update-notify.timer
+# Project Poiema Welcome App
+COPY files/usr/bin/poiema-welcome /usr/bin/poiema-welcome
+COPY files/usr/share/applications/poiema-welcome.desktop /usr/share/applications/poiema-welcome.desktop
+COPY files/etc/skel/.config/autostart/poiema-welcome.desktop /etc/skel/.config/autostart/poiema-welcome.desktop
+RUN chmod 0755 /usr/bin/poiema-welcome && \
+    update-desktop-database /usr/share/applications || true
+
 RUN bootc container lint
 
 # Rebrand visible OS references to Project Poiema

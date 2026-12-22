@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Welcome to Project Poiema
+Comment=Set up your accounts, desktop look, and apps
+Exec=/usr/bin/poiema-welcome
+Icon=poiema-launcher
+Terminal=false
+Type=Application
+Categories=System;Settings;
