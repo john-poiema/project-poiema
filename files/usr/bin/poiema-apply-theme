@@ -21,3 +21,21 @@ cp -r "${THEME_DIR}/." "${TARGET_DIR}/"
 
 pkill -x cosmic-panel || true
 echo "Applied Project Poiema theme: ${PRESET}"
+
+# Manage Easy Read custom bottom bar and its autostart entry
+AUTOSTART_FILE="$HOME/.config/autostart/poiema-easy-bar.desktop"
+if [ "$1" = "easy-read" ]; then
+    mkdir -p "$HOME/.config/autostart"
+    cat << 'DESKTOP' > "$AUTOSTART_FILE"
+[Desktop Entry]
+Type=Application
+Name=Poiema Easy Read Bar
+Exec=/usr/bin/poiema-easy-bar
+X-GNOME-Autostart-enabled=true
+DESKTOP
+    pkill -f poiema-easy-bar 2>/dev/null || true
+    nohup /usr/bin/poiema-easy-bar >/dev/null 2>&1 &
+else
+    rm -f "$AUTOSTART_FILE"
+    pkill -f poiema-easy-bar 2>/dev/null || true
+fi

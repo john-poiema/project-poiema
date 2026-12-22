@@ -5,7 +5,6 @@ import re
 import subprocess
 import time
 
-# Load the versioned shared library before importing Gtk (no -devel package needed)
 ctypes.CDLL("libgtk4-layer-shell.so.0")
 
 import gi
@@ -17,7 +16,6 @@ FAVORITES_PATH = os.path.expanduser(
     "~/.config/cosmic/com.system76.CosmicAppList/v1/favorites"
 )
 
-# Optional plain-English overrides for common apps in Easy Read
 FRIENDLY_NAMES = {
     "firefox": "Internet",
     "org.mozilla.firefox": "Internet",
@@ -30,11 +28,11 @@ FRIENDLY_NAMES = {
 
 CSS = """
 window {
-    background-color: rgba(242, 246, 251, 0.86);
+    background-color: rgba(242, 246, 251, 0.88);
     border-top: 2px solid #d4af37;
 }
 button.easy-btn {
-    background-color: rgba(255, 255, 255, 0.88);
+    background-color: rgba(255, 255, 255, 0.90);
     color: #18202c;
     border: 1px solid rgba(24, 32, 44, 0.10);
     border-radius: 14px;
@@ -87,7 +85,7 @@ def make_button(icon_widget, text, callback, extra_class=None):
     label = Gtk.Label(label=text)
     label.add_css_class("btn-text")
     label.set_max_width_chars(11)
-    label.set_ellipsize(3)  # Pango.EllipsizeMode.END
+    label.set_ellipsize(3)
 
     box.append(icon_widget)
     box.append(label)
@@ -108,16 +106,24 @@ class EasyReadBar(Gtk.Application):
         self.fav_box = None
 
     def do_activate(self):
+        display = Gdk.Display.get_default()
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS.encode())
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(),
+            display,
             provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
         win = Gtk.ApplicationWindow(application=self)
         win.set_decorated(False)
+
+        # Force full-width stretch across the primary monitor
+        monitors = display.get_monitors()
+        if monitors.get_n_items() > 0:
+            geom = monitors.get_item(0).get_geometry()
+            win.set_default_size(geom.width, -1)
+            win.set_size_request(geom.width, -1)
 
         Gtk4LayerShell.init_for_window(win)
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
@@ -127,12 +133,12 @@ class EasyReadBar(Gtk.Application):
         Gtk4LayerShell.auto_exclusive_zone_enable(win)
 
         root = Gtk.CenterBox()
+        root.set_hexpand(True)
         root.set_margin_start(14)
         root.set_margin_end(20)
         root.set_margin_top(8)
         root.set_margin_bottom(8)
 
-        # Left side: Fixed Power + Apps buttons, then live-synced pinned favorites
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         left.append(self._build_power_menu())
         left.append(
@@ -147,7 +153,6 @@ class EasyReadBar(Gtk.Application):
         left.append(self.fav_box)
         root.set_start_widget(left)
 
-        # Right side: Large high-contrast clock
         clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         clock_box.set_valign(Gtk.Align.CENTER)
         self.time_lbl = Gtk.Label()
