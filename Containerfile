@@ -44,6 +44,22 @@ COPY files/usr/share/icons/hicolor/512x512/apps/poiema-layout-picker.png /usr/sh
 COPY files/usr/share/icons/hicolor/symbolic/status/poiema-update-symbolic.svg /usr/share/icons/hicolor/symbolic/status/poiema-update-symbolic.svg
 COPY files/usr/share/icons/hicolor/128x128/status/poiema-update.png /usr/share/icons/hicolor/128x128/status/poiema-update.png
 RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' --setopt='terra.gpgcheck=0' cosmic-ext-applet-weather && dnf clean all
+
+# Cloud mounts (Google Drive, OneDrive, Nextcloud) and Online Accounts GUI
+RUN dnf install -y \
+    gnome-online-accounts \
+    gnome-online-accounts-gtk \
+    gvfs-goa \
+    gvfs-google \
+    gvfs-onedrive \
+    evolution-data-server \
+    gnome-calendar && \
+    dnf clean all
+
+# COSMIC panel calendar & agenda applet (syncs via Evolution Data Server)
+RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' --setopt='terra.gpgcheck=0' \
+    cosmic-ext-applet-calendar && \
+    dnf clean all
 RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
