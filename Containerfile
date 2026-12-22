@@ -41,6 +41,7 @@ RUN chmod 0755 /usr/bin/poiema-layout-picker && \
 COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg
 COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/icons/hicolor/scalable/apps/distributor-logo.svg
 COPY files/usr/share/icons/hicolor/512x512/apps/poiema-layout-picker.png /usr/share/icons/hicolor/512x512/apps/poiema-layout-picker.png
+COPY files/usr/share/icons/hicolor/symbolic/status/poiema-update-symbolic.svg /usr/share/icons/hicolor/symbolic/status/poiema-update-symbolic.svg
 RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' --setopt='terra.gpgcheck=0' cosmic-ext-applet-weather && dnf clean all
 RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
@@ -66,3 +67,4 @@ RUN bootc container lint
 # Rebrand visible OS references to Project Poiema
 COPY build_files/rebrand.sh /tmp/rebrand.sh
 RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
+
