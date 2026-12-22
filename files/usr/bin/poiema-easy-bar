@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+import ctypes
+import os
+import re
+import subprocess
+import time
+
+# Load the versioned shared library before importing Gtk (no -devel package needed)
+ctypes.CDLL("libgtk4-layer-shell.so.0")
+
+import gi
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Gtk, Gdk, Gio, GLib, Gtk4LayerShell
+
+FAVORITES_PATH = os.path.expanduser(
+    "~/.config/cosmic/com.system76.CosmicAppList/v1/favorites"
+)
+
+# Optional plain-English overrides for common apps in Easy Read
+FRIENDLY_NAMES = {
+    "firefox": "Internet",
+    "org.mozilla.firefox": "Internet",
+    "com.system76.CosmicFiles": "Files",
+    "com.system76.CosmicSettings": "Settings",
+    "com.system76.CosmicStore": "Apps Store",
+    "com.system76.CosmicTerm": "Terminal",
+    "poiema-layout-picker": "Look",
+}
+
+CSS = """
+window {
+    background-color: rgba(242, 246, 251, 0.86);
+    border-top: 2px solid #d4af37;
+}
+button.easy-btn {
+    background-color: rgba(255, 255, 255, 0.88);
+    color: #18202c;
+    border: 1px solid rgba(24, 32, 44, 0.10);
+    border-radius: 14px;
+    padding: 8px 14px;
+    min-width: 86px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+button.easy-btn:hover {
+    background-color: #ffffff;
+    border-color: #d4af37;
+}
+button.power-btn image {
+    color: #7c1d26;
+}
+label.btn-text {
+    font-size: 15px;
+    font-weight: 700;
+    color: #18202c;
+    margin-top: 4px;
+}
+label.clock-time {
+    font-size: 26px;
+    font-weight: 800;
+    color: #18202c;
+}
+label.clock-date {
+    font-size: 15px;
+    font-weight: 600;
+    color: #425066;
+}
+button.power-item {
+    font-size: 17px;
+    font-weight: 600;
+    padding: 10px 20px;
+}
+"""
+
+
+def launch_cmd(cmd):
+    subprocess.Popen(cmd, start_new_session=True)
+
+
+def make_button(icon_widget, text, callback, extra_class=None):
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    box.set_halign(Gtk.Align.CENTER)
+    box.set_valign(Gtk.Align.CENTER)
+
+    icon_widget.set_pixel_size(36)
+
+    label = Gtk.Label(label=text)
+    label.add_css_class("btn-text")
+    label.set_max_width_chars(11)
+    label.set_ellipsize(3)  # Pango.EllipsizeMode.END
+
+    box.append(icon_widget)
+    box.append(label)
+
+    btn = Gtk.Button()
+    btn.set_child(box)
+    btn.add_css_class("easy-btn")
+    if extra_class:
+        btn.add_css_class(extra_class)
+    btn.connect("clicked", lambda *_: callback())
+    return btn
+
+
+class EasyReadBar(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.poiema.EasyReadBar")
+        self.monitor = None
+        self.fav_box = None
+
+    def do_activate(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        win = Gtk.ApplicationWindow(application=self)
+        win.set_decorated(False)
+
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
+        Gtk4LayerShell.auto_exclusive_zone_enable(win)
+
+        root = Gtk.CenterBox()
+        root.set_margin_start(14)
+        root.set_margin_end(20)
+        root.set_margin_top(8)
+        root.set_margin_bottom(8)
+
+        # Left side: Fixed Power + Apps buttons, then live-synced pinned favorites
+        left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        left.append(self._build_power_menu())
+        left.append(
+            make_button(
+                Gtk.Image.new_from_icon_name("poiema-launcher"),
+                "Apps",
+                lambda: launch_cmd(["cosmic-app-library"]),
+            )
+        )
+
+        self.fav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        left.append(self.fav_box)
+        root.set_start_widget(left)
+
+        # Right side: Large high-contrast clock
+        clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        clock_box.set_valign(Gtk.Align.CENTER)
+        self.time_lbl = Gtk.Label()
+        self.time_lbl.add_css_class("clock-time")
+        self.time_lbl.set_halign(Gtk.Align.END)
+        self.date_lbl = Gtk.Label()
+        self.date_lbl.add_css_class("clock-date")
+        self.date_lbl.set_halign(Gtk.Align.END)
+        clock_box.append(self.time_lbl)
+        clock_box.append(self.date_lbl)
+        root.set_end_widget(clock_box)
+
+        self._reload_favorites()
+        self._watch_favorites()
+        self._update_clock()
+        GLib.timeout_add_seconds(1, self._update_clock)
+
+        win.set_child(root)
+        win.present()
+
+    def _build_power_menu(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        icon = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
+        icon.set_pixel_size(36)
+        lbl = Gtk.Label(label="Power")
+        lbl.add_css_class("btn-text")
+        box.append(icon)
+        box.append(lbl)
+
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        pop_box.set_margin_top(10)
+        pop_box.set_margin_bottom(10)
+        pop_box.set_margin_start(10)
+        pop_box.set_margin_end(10)
+
+        user = os.environ.get("USER", "")
+        for title, cmd in [
+            ("Restart Computer", ["systemctl", "reboot"]),
+            ("Shut Down", ["systemctl", "poweroff"]),
+            ("Log Out", ["loginctl", "terminate-user", user]),
+        ]:
+            b = Gtk.Button(label=title)
+            b.add_css_class("power-item")
+            b.connect("clicked", lambda _, c=cmd: launch_cmd(c))
+            pop_box.append(b)
+
+        popover = Gtk.Popover()
+        popover.set_child(pop_box)
+
+        menu_btn = Gtk.MenuButton()
+        menu_btn.set_child(box)
+        menu_btn.set_popover(popover)
+        menu_btn.add_css_class("easy-btn")
+        menu_btn.add_css_class("power-btn")
+        return menu_btn
+
+    def _read_favorite_ids(self):
+        if not os.path.exists(FAVORITES_PATH):
+            return ["firefox", "com.system76.CosmicFiles"]
+        try:
+            with open(FAVORITES_PATH, "r", encoding="utf-8") as f:
+                ids = re.findall(r'"([^"]+)"', f.read())
+            return ids if ids else ["firefox", "com.system76.CosmicFiles"]
+        except OSError:
+            return ["firefox", "com.system76.CosmicFiles"]
+
+    def _reload_favorites(self):
+        child = self.fav_box.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.fav_box.remove(child)
+            child = next_child
+
+        for app_id in self._read_favorite_ids():
+            desktop_id = app_id if app_id.endswith(".desktop") else f"{app_id}.desktop"
+            app_info = Gio.DesktopAppInfo.new(desktop_id)
+            if not app_info:
+                continue
+
+            gicon = app_info.get_icon()
+            icon_widget = (
+                Gtk.Image.new_from_gicon(gicon)
+                if gicon
+                else Gtk.Image.new_from_icon_name("application-x-executable")
+            )
+            label = FRIENDLY_NAMES.get(app_id, app_info.get_name())
+            self.fav_box.append(
+                make_button(icon_widget, label, lambda info=app_info: info.launch([], None))
+            )
+
+    def _watch_favorites(self):
+        fav_dir = os.path.dirname(FAVORITES_PATH)
+        os.makedirs(fav_dir, exist_ok=True)
+        gfile = Gio.File.new_for_path(FAVORITES_PATH)
+        self.monitor = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect("changed", self._on_favorites_changed)
+
+    def _on_favorites_changed(self, _monitor, _file, _other_file, event_type):
+        if event_type in (
+            Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+            Gio.FileMonitorEvent.CREATED,
+            Gio.FileMonitorEvent.MOVED_IN,
+        ):
+            GLib.idle_add(self._reload_favorites)
+
+    def _update_clock(self):
+        self.time_lbl.set_text(time.strftime("%-I:%M %p"))
+        self.date_lbl.set_text(time.strftime("%a, %b %-d"))
+        return True
+
+
+if __name__ == "__main__":
+    EasyReadBar().run()

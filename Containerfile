@@ -42,6 +42,8 @@ COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/
 COPY files/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg /usr/share/icons/hicolor/scalable/apps/distributor-logo.svg
 COPY files/usr/share/icons/hicolor/512x512/apps/poiema-layout-picker.png /usr/share/icons/hicolor/512x512/apps/poiema-layout-picker.png
 RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com/terra$releasever' --setopt='terra.gpgcheck=0' cosmic-ext-applet-weather && dnf clean all
+RUN dnf install -y gtk4-layer-shell && dnf clean all
+COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
