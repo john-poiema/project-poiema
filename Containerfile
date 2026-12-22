@@ -50,8 +50,6 @@ RUN dnf install -y \
     gnome-online-accounts \
     gnome-online-accounts-gtk \
     gvfs-goa \
-    gvfs-google \
-    gvfs-onedrive \
     evolution-data-server \
     gnome-calendar && \
     dnf clean all
