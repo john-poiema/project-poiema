@@ -71,6 +71,9 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
 COPY files/usr/bin/poiema-home /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 RUN chmod +x /usr/bin/poiema-home
+COPY files/usr/lib/systemd/user/rclone-gdrive.service /usr/lib/systemd/user/rclone-gdrive.service
+COPY files/usr/bin/poiema-connect-gdrive /usr/bin/poiema-connect-gdrive
+RUN chmod +x /usr/bin/poiema-connect-gdrive && systemctl --global enable rclone-gdrive.service
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
