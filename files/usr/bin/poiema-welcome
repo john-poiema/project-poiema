@@ -12,8 +12,8 @@ FLAG_FILE = Path.home() / ".config" / "poiema-welcome-done"
 
 CSS = """
 window {
-    background-color: #f4f6f9;
-    color: #0f172a;
+    background-color: #f8f9fb;
+    color: #1e293b;
 }
 .welcome-title {
     font-size: 24px;
@@ -26,10 +26,10 @@ window {
 }
 .card {
     background-color: #ffffff;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #d5dce6;
     border-radius: 12px;
     padding: 12px 16px;
-    color: #0f172a;
+    color: #1e293b;
 }
 .step-badge {
     background-color: #e0f2fe;
@@ -49,15 +49,70 @@ window {
     font-size: 13px;
     color: #475569;
 }
-button.poiema-action {
-    background-color: #2dd4bf;
-    color: #0f172a;
+.protected-card {
+    background-color: #f4faf6;
+    border: 1px solid #bbf7d0;
+    border-radius: 12px;
+    padding: 14px 16px;
+    color: #1e293b;
+}
+.shield-icon {
+    color: #15803d;
+}
+.protected-title {
+    font-size: 15px;
     font-weight: 700;
+    color: #14532d;
+}
+.protected-subhead {
+    font-size: 14px;
+    font-weight: 600;
+    color: #0f172a;
+}
+.protected-meta {
+    font-size: 12px;
+    color: #475569;
+}
+.protected-badge {
+    background-color: #dcfce7;
+    color: #166534;
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 4px 10px;
+}
+separator.soft-divider {
+    background-color: #d1e7d8;
+    min-height: 1px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+}
+button.poiema-action {
+    background-image: none;
+    background-color: #0369a1;
+    color: #ffffff;
+    font-weight: 600;
     border-radius: 8px;
     padding: 8px 14px;
+    border: none;
 }
 button.poiema-action:hover {
-    background-color: #5eead4;
+    background-color: #075985;
+}
+button.poiema-link {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    color: #0369a1;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0 4px;
+    min-height: 0;
+    min-width: 0;
+}
+button.poiema-link:hover {
+    text-decoration: underline;
 }
 """
 
@@ -77,7 +132,7 @@ class PoiemaWelcomeApp(Gtk.Application):
 
         win = Gtk.ApplicationWindow(application=self)
         win.set_title("Welcome to Project Poiema")
-        win.set_default_size(640, 620)
+        win.set_default_size(640, 660)
         win.set_resizable(True)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -96,14 +151,17 @@ class PoiemaWelcomeApp(Gtk.Application):
         title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title = Gtk.Label(label="Welcome to Project Poiema", xalign=0)
         title.add_css_class("welcome-title")
-        subtitle = Gtk.Label(label="Create. Explore. Belong. — Let's get your computer ready.", xalign=0)
+        subtitle = Gtk.Label(
+            label="Create. Explore. Belong. — Let's get your computer ready.",
+            xalign=0,
+        )
         subtitle.add_css_class("welcome-subtitle")
         title_box.append(title)
         title_box.append(subtitle)
         header.append(title_box)
         root.append(header)
 
-        # Scrollable 5-step list
+        # Scrollable setup list + protection reassurance card
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -141,17 +199,13 @@ class PoiemaWelcomeApp(Gtk.Application):
                 "Open App Store",
                 ["cosmic-store"],
             ),
-            (
-                "5",
-                "Protect your files",
-                "Set up automatic backups to keep your photos and documents safe.",
-                "Set Up Backups",
-                ["deja-dup"],
-            ),
         ]
 
         for num, heading, desc, btn_label, cmd in steps:
             cards_box.append(self._build_card(num, heading, desc, btn_label, cmd))
+
+        # Reassurance card replacing mandatory Step 5
+        cards_box.append(self._build_protected_card())
 
         # Footer
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -174,6 +228,7 @@ class PoiemaWelcomeApp(Gtk.Application):
 
         badge = Gtk.Label(label=step_num)
         badge.add_css_class("step-badge")
+        badge.set_halign(Gtk.Align.CENTER)
         badge.set_valign(Gtk.Align.CENTER)
         card.append(badge)
 
@@ -198,8 +253,79 @@ class PoiemaWelcomeApp(Gtk.Application):
 
         return card
 
+    def _build_protected_card(self):
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.add_css_class("protected-card")
+
+        # Top row: shield icon + heading
+        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        shield = Gtk.Image.new_from_icon_name("security-high-symbolic")
+        shield.set_pixel_size(18)
+        shield.add_css_class("shield-icon")
+        top_row.append(shield)
+
+        heading = Gtk.Label(label="Your computer is protected", xalign=0)
+        heading.add_css_class("protected-title")
+        top_row.append(heading)
+        card.append(top_row)
+
+        core_desc = Gtk.Label(
+            label=(
+                "Poiema automatically protects its core system and keeps a previous "
+                "working version available if an update causes trouble."
+            ),
+            xalign=0,
+        )
+        core_desc.set_wrap(True)
+        core_desc.add_css_class("card-desc")
+        card.append(core_desc)
+
+        divider = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        divider.add_css_class("soft-divider")
+        card.append(divider)
+
+        subhead = Gtk.Label(label="Keep your personal files safe, too.", xalign=0)
+        subhead.add_css_class("protected-subhead")
+        card.append(subhead)
+
+        files_desc = Gtk.Label(
+            label=(
+                "You can optionally connect cloud storage or set up a backup drive "
+                "whenever you're ready."
+            ),
+            xalign=0,
+        )
+        files_desc.set_wrap(True)
+        files_desc.add_css_class("card-desc")
+        card.append(files_desc)
+
+        # Bottom row: calm reassurance + optional backup link + green badge
+        meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        meta_left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        meta_left.set_hexpand(True)
+
+        note = Gtk.Label(label="No setup required to continue.", xalign=0)
+        note.add_css_class("protected-meta")
+        meta_left.append(note)
+
+        if shutil.which("deja-dup"):
+            backup_link = Gtk.Button(label="Set up backup drive")
+            backup_link.add_css_class("poiema-link")
+            backup_link.set_valign(Gtk.Align.CENTER)
+            backup_link.connect("clicked", lambda *_: self._launch(["deja-dup"]))
+            meta_left.append(backup_link)
+
+        meta_row.append(meta_left)
+
+        badge = Gtk.Label(label="Protected")
+        badge.add_css_class("protected-badge")
+        badge.set_valign(Gtk.Align.CENTER)
+        meta_row.append(badge)
+
+        card.append(meta_row)
+        return card
+
     def _launch(self, cmd):
-        # Fallback to cosmic-settings if a specific tool isn't installed yet
         target = cmd if shutil.which(cmd[0]) else ["cosmic-settings"]
         try:
             subprocess.Popen(target, start_new_session=True)
