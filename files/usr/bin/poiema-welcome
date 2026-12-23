@@ -144,7 +144,7 @@ class PoiemaWelcomeApp(Gtk.Application):
 
         # Header
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        icon = Gtk.Image.new_from_icon_name("poiema-logo")
+        icon = Gtk.Image.new_from_icon_name("poiema-welcome")
         icon.set_pixel_size(48)
         header.append(icon)
 
