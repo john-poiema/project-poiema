@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import ctypes
+import datetime
+import json
 import os
 import re
 import subprocess
@@ -28,6 +30,30 @@ FRIENDLY_NAMES = {
     "poiema-layout-picker": "Look",
 }
 
+WMO_CODES = {
+    0: "Clear",
+    1: "Mostly Clear",
+    2: "Partly Cloudy",
+    3: "Overcast",
+    45: "Foggy",
+    48: "Foggy",
+    51: "Light Drizzle",
+    53: "Drizzle",
+    55: "Heavy Drizzle",
+    61: "Light Rain",
+    63: "Rain",
+    65: "Heavy Rain",
+    71: "Light Snow",
+    73: "Snow",
+    75: "Heavy Snow",
+    80: "Showers",
+    81: "Showers",
+    82: "Heavy Showers",
+    95: "Thunderstorm",
+    96: "Storm & Hail",
+    99: "Severe Storm",
+}
+
 CSS = """
 window {
     background-color: rgba(242, 246, 251, 0.88);
@@ -37,44 +63,74 @@ button.easy-btn {
     background-color: rgba(255, 255, 255, 0.90);
     color: #18202c;
     border: 1px solid rgba(24, 32, 44, 0.10);
-    border-radius: 14px;
-    padding: 10px 18px;
-    min-width: 108px;
+    border-radius: 12px;
+    padding: 6px 14px;
+    min-width: 94px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 button.easy-btn:hover {
     background-color: #ffffff;
     border-color: #d4af37;
 }
+button.info-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    padding: 4px 10px;
+}
+button.info-btn:hover {
+    background-color: rgba(255, 255, 255, 0.70);
+    border-color: rgba(212, 175, 55, 0.70);
+}
 button.power-btn image {
     color: #7c1d26;
 }
 label.btn-text {
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 700;
     color: #18202c;
-    margin-top: 4px;
+    margin-top: 2px;
 }
 label.clock-time, label.weather-temp {
-    font-size: 30px;
+    font-size: 26px;
     font-weight: 800;
     color: #18202c;
 }
 label.clock-date, label.weather-cond {
-    font-size: 18px;
+    font-size: 15px;
     font-weight: 600;
     color: #425066;
 }
 separator.right-divider {
     background-color: rgba(24, 32, 44, 0.18);
     min-width: 2px;
-    margin-top: 8px;
-    margin-bottom: 8px;
+    margin-top: 6px;
+    margin-bottom: 6px;
 }
-button.power-item {
+label.pop-title {
     font-size: 18px;
+    font-weight: 800;
+    color: #18202c;
+    margin-bottom: 6px;
+}
+label.forecast-day {
+    font-size: 16px;
+    font-weight: 700;
+    min-width: 62px;
+}
+label.forecast-cond {
+    font-size: 15px;
+    color: #425066;
+    min-width: 115px;
+}
+label.forecast-temps {
+    font-size: 16px;
+    font-weight: 700;
+}
+button.power-item, button.cal-action {
+    font-size: 16px;
     font-weight: 600;
-    padding: 10px 20px;
+    padding: 8px 16px;
 }
 """
 
@@ -88,7 +144,7 @@ def make_button(icon_widget, text, callback, extra_class=None):
     box.set_halign(Gtk.Align.CENTER)
     box.set_valign(Gtk.Align.CENTER)
 
-    icon_widget.set_pixel_size(56)
+    icon_widget.set_pixel_size(46)
 
     label = Gtk.Label(label=text)
     label.add_css_class("btn-text")
@@ -112,6 +168,8 @@ class EasyReadBar(Gtk.Application):
         super().__init__(application_id="org.poiema.EasyReadBar")
         self.monitor = None
         self.fav_box = None
+        self.forecast_list = None
+        self.forecast_title = None
 
     def do_activate(self):
         display = Gdk.Display.get_default()
@@ -142,12 +200,12 @@ class EasyReadBar(Gtk.Application):
         root = Gtk.CenterBox()
         root.set_hexpand(True)
         root.set_margin_start(14)
-        root.set_margin_end(20)
-        root.set_margin_top(8)
-        root.set_margin_bottom(8)
+        root.set_margin_end(18)
+        root.set_margin_top(5)
+        root.set_margin_bottom(5)
 
         # Left side: Power + Apps + live-synced pinned favorites
-        left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         left.append(self._build_power_menu())
         left.append(
             make_button(
@@ -157,42 +215,21 @@ class EasyReadBar(Gtk.Application):
             )
         )
 
-        self.fav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.fav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         left.append(self.fav_box)
         root.set_start_widget(left)
 
-        # Right side: Large Fahrenheit weather + divider + large clock
-        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        # Right side: Clickable Weather (5-day forecast) + Divider + Clickable Clock (Calendar)
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         right.set_valign(Gtk.Align.CENTER)
 
-        weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        weather_box.set_valign(Gtk.Align.CENTER)
-        self.temp_lbl = Gtk.Label(label="--°F")
-        self.temp_lbl.add_css_class("weather-temp")
-        self.temp_lbl.set_halign(Gtk.Align.END)
-        self.cond_lbl = Gtk.Label(label="Weather")
-        self.cond_lbl.add_css_class("weather-cond")
-        self.cond_lbl.set_halign(Gtk.Align.END)
-        weather_box.append(self.temp_lbl)
-        weather_box.append(self.cond_lbl)
+        right.append(self._build_weather_menu())
 
         divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
         divider.add_css_class("right-divider")
-
-        clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        clock_box.set_valign(Gtk.Align.CENTER)
-        self.time_lbl = Gtk.Label()
-        self.time_lbl.add_css_class("clock-time")
-        self.time_lbl.set_halign(Gtk.Align.END)
-        self.date_lbl = Gtk.Label()
-        self.date_lbl.add_css_class("clock-date")
-        self.date_lbl.set_halign(Gtk.Align.END)
-        clock_box.append(self.time_lbl)
-        clock_box.append(self.date_lbl)
-
-        right.append(weather_box)
         right.append(divider)
-        right.append(clock_box)
+
+        right.append(self._build_clock_menu())
         root.set_end_widget(right)
 
         self._reload_favorites()
@@ -208,7 +245,7 @@ class EasyReadBar(Gtk.Application):
     def _build_power_menu(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         icon = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
-        icon.set_pixel_size(56)
+        icon.set_pixel_size(46)
         lbl = Gtk.Label(label="Power")
         lbl.add_css_class("btn-text")
         box.append(icon)
@@ -239,6 +276,77 @@ class EasyReadBar(Gtk.Application):
         menu_btn.set_popover(popover)
         menu_btn.add_css_class("easy-btn")
         menu_btn.add_css_class("power-btn")
+        return menu_btn
+
+    def _build_weather_menu(self):
+        weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        weather_box.set_valign(Gtk.Align.CENTER)
+        self.temp_lbl = Gtk.Label(label="--°F")
+        self.temp_lbl.add_css_class("weather-temp")
+        self.temp_lbl.set_halign(Gtk.Align.END)
+        self.cond_lbl = Gtk.Label(label="Weather")
+        self.cond_lbl.add_css_class("weather-cond")
+        self.cond_lbl.set_halign(Gtk.Align.END)
+        weather_box.append(self.temp_lbl)
+        weather_box.append(self.cond_lbl)
+
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        pop_box.set_margin_top(12)
+        pop_box.set_margin_bottom(12)
+        pop_box.set_margin_start(14)
+        pop_box.set_margin_end(14)
+
+        self.forecast_title = Gtk.Label(label="5-Day Forecast")
+        self.forecast_title.add_css_class("pop-title")
+        self.forecast_title.set_halign(Gtk.Align.START)
+        pop_box.append(self.forecast_title)
+
+        self.forecast_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.forecast_list.append(Gtk.Label(label="Loading forecast…"))
+        pop_box.append(self.forecast_list)
+
+        popover = Gtk.Popover()
+        popover.set_child(pop_box)
+
+        menu_btn = Gtk.MenuButton()
+        menu_btn.set_child(weather_box)
+        menu_btn.set_popover(popover)
+        menu_btn.add_css_class("info-btn")
+        return menu_btn
+
+    def _build_clock_menu(self):
+        clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        clock_box.set_valign(Gtk.Align.CENTER)
+        self.time_lbl = Gtk.Label()
+        self.time_lbl.add_css_class("clock-time")
+        self.time_lbl.set_halign(Gtk.Align.END)
+        self.date_lbl = Gtk.Label()
+        self.date_lbl.add_css_class("clock-date")
+        self.date_lbl.set_halign(Gtk.Align.END)
+        clock_box.append(self.time_lbl)
+        clock_box.append(self.date_lbl)
+
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        pop_box.set_margin_top(12)
+        pop_box.set_margin_bottom(12)
+        pop_box.set_margin_start(12)
+        pop_box.set_margin_end(12)
+
+        cal = Gtk.Calendar()
+        pop_box.append(cal)
+
+        open_cal = Gtk.Button(label="Open Full Calendar (Google / Outlook)")
+        open_cal.add_css_class("cal-action")
+        open_cal.connect("clicked", lambda *_: launch_cmd(["gnome-calendar"]))
+        pop_box.append(open_cal)
+
+        popover = Gtk.Popover()
+        popover.set_child(pop_box)
+
+        menu_btn = Gtk.MenuButton()
+        menu_btn.set_child(clock_box)
+        menu_btn.set_popover(popover)
+        menu_btn.add_css_class("info-btn")
         return menu_btn
 
     def _read_favorite_ids(self):
@@ -293,23 +401,40 @@ class EasyReadBar(Gtk.Application):
     def _refresh_weather(self):
         def worker():
             try:
-                req = urllib.request.Request(
-                    "https://wttr.in/?format=%t|%C&u",
-                    headers={"User-Agent": "curl/8.0"},
+                # 1. Auto-locate via IP
+                with urllib.request.urlopen("https://ipwho.is/", timeout=8) as r:
+                    loc = json.loads(r.read().decode("utf-8"))
+                lat, lon = loc["latitude"], loc["longitude"]
+                city = loc.get("city", "")
+
+                # 2. Fetch current + 5-day Fahrenheit forecast from Open-Meteo
+                url = (
+                    f"https://api.open-meteo.com/v1/forecast?"
+                    f"latitude={lat}&longitude={lon}"
+                    f"&current=temperature_2m,weather_code"
+                    f"&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                    f"&temperature_unit=fahrenheit&forecast_days=5&timezone=auto"
                 )
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    raw = resp.read().decode("utf-8").strip()
-                if "|" in raw:
-                    temp, cond = raw.split("|", 1)
-                    temp = temp.strip().lstrip("+")
-                    cond = cond.strip()
-                    if len(cond) > 18:
-                        cond = cond[:17] + "…"
-                    GLib.idle_add(self._set_weather_ui, temp, cond)
-                    return
+                with urllib.request.urlopen(url, timeout=8) as r:
+                    data = json.loads(r.read().decode("utf-8"))
+
+                cur_temp = f"{round(data['current']['temperature_2m'])}°F"
+                cur_cond = WMO_CODES.get(data["current"]["weather_code"], "Fair")
+
+                days = []
+                daily = data["daily"]
+                for i in range(len(daily["time"])):
+                    dt = datetime.date.fromisoformat(daily["time"][i])
+                    day_name = "Today" if i == 0 else dt.strftime("%a")
+                    cond = WMO_CODES.get(daily["weather_code"][i], "Fair")
+                    hi = round(daily["temperature_2m_max"][i])
+                    lo = round(daily["temperature_2m_min"][i])
+                    days.append((day_name, cond, f"{hi}° / {lo}°"))
+
+                GLib.idle_add(self._set_weather_ui, cur_temp, cur_cond, city, days)
+                return
             except Exception:
                 pass
-            # Retry in 30s if offline or still connecting after login
             GLib.timeout_add_seconds(30, self._retry_weather_once)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -319,9 +444,29 @@ class EasyReadBar(Gtk.Application):
         self._refresh_weather()
         return False
 
-    def _set_weather_ui(self, temp, cond):
+    def _set_weather_ui(self, temp, cond, city, days):
         self.temp_lbl.set_text(temp)
         self.cond_lbl.set_text(cond)
+        self.forecast_title.set_text(f"5-Day Forecast — {city}" if city else "5-Day Forecast")
+
+        child = self.forecast_list.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.forecast_list.remove(child)
+            child = nxt
+
+        for day_name, day_cond, temps in days:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            l_day = Gtk.Label(label=day_name, xalign=0)
+            l_day.add_css_class("forecast-day")
+            l_cond = Gtk.Label(label=day_cond, xalign=0)
+            l_cond.add_css_class("forecast-cond")
+            l_tmp = Gtk.Label(label=temps, xalign=1)
+            l_tmp.add_css_class("forecast-temps")
+            row.append(l_day)
+            row.append(l_cond)
+            row.append(l_tmp)
+            self.forecast_list.append(row)
         return False
 
     def _update_clock(self):
