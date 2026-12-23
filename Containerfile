@@ -96,3 +96,6 @@ RUN bootc container lint
 COPY build_files/rebrand.sh /tmp/rebrand.sh
 RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
 
+
+# Install Deja Dup for the Welcome app's "Protect your files" step
+RUN dnf install -y deja-dup && dnf clean all
