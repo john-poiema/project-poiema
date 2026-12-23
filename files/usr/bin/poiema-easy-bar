@@ -3,7 +3,9 @@ import ctypes
 import os
 import re
 import subprocess
+import threading
 import time
+import urllib.request
 
 ctypes.CDLL("libgtk4-layer-shell.so.0")
 
@@ -36,8 +38,8 @@ button.easy-btn {
     color: #18202c;
     border: 1px solid rgba(24, 32, 44, 0.10);
     border-radius: 14px;
-    padding: 8px 14px;
-    min-width: 86px;
+    padding: 10px 18px;
+    min-width: 108px;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 button.easy-btn:hover {
@@ -48,23 +50,29 @@ button.power-btn image {
     color: #7c1d26;
 }
 label.btn-text {
-    font-size: 15px;
+    font-size: 18px;
     font-weight: 700;
     color: #18202c;
     margin-top: 4px;
 }
-label.clock-time {
-    font-size: 26px;
+label.clock-time, label.weather-temp {
+    font-size: 30px;
     font-weight: 800;
     color: #18202c;
 }
-label.clock-date {
-    font-size: 15px;
+label.clock-date, label.weather-cond {
+    font-size: 18px;
     font-weight: 600;
     color: #425066;
 }
+separator.right-divider {
+    background-color: rgba(24, 32, 44, 0.18);
+    min-width: 2px;
+    margin-top: 8px;
+    margin-bottom: 8px;
+}
 button.power-item {
-    font-size: 17px;
+    font-size: 18px;
     font-weight: 600;
     padding: 10px 20px;
 }
@@ -80,7 +88,7 @@ def make_button(icon_widget, text, callback, extra_class=None):
     box.set_halign(Gtk.Align.CENTER)
     box.set_valign(Gtk.Align.CENTER)
 
-    icon_widget.set_pixel_size(36)
+    icon_widget.set_pixel_size(56)
 
     label = Gtk.Label(label=text)
     label.add_css_class("btn-text")
@@ -118,7 +126,6 @@ class EasyReadBar(Gtk.Application):
         win = Gtk.ApplicationWindow(application=self)
         win.set_decorated(False)
 
-        # Force full-width stretch across the primary monitor
         monitors = display.get_monitors()
         if monitors.get_n_items() > 0:
             geom = monitors.get_item(0).get_geometry()
@@ -139,6 +146,7 @@ class EasyReadBar(Gtk.Application):
         root.set_margin_top(8)
         root.set_margin_bottom(8)
 
+        # Left side: Power + Apps + live-synced pinned favorites
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         left.append(self._build_power_menu())
         left.append(
@@ -153,6 +161,24 @@ class EasyReadBar(Gtk.Application):
         left.append(self.fav_box)
         root.set_start_widget(left)
 
+        # Right side: Large Fahrenheit weather + divider + large clock
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        right.set_valign(Gtk.Align.CENTER)
+
+        weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        weather_box.set_valign(Gtk.Align.CENTER)
+        self.temp_lbl = Gtk.Label(label="--°F")
+        self.temp_lbl.add_css_class("weather-temp")
+        self.temp_lbl.set_halign(Gtk.Align.END)
+        self.cond_lbl = Gtk.Label(label="Weather")
+        self.cond_lbl.add_css_class("weather-cond")
+        self.cond_lbl.set_halign(Gtk.Align.END)
+        weather_box.append(self.temp_lbl)
+        weather_box.append(self.cond_lbl)
+
+        divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        divider.add_css_class("right-divider")
+
         clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         clock_box.set_valign(Gtk.Align.CENTER)
         self.time_lbl = Gtk.Label()
@@ -163,12 +189,18 @@ class EasyReadBar(Gtk.Application):
         self.date_lbl.set_halign(Gtk.Align.END)
         clock_box.append(self.time_lbl)
         clock_box.append(self.date_lbl)
-        root.set_end_widget(clock_box)
+
+        right.append(weather_box)
+        right.append(divider)
+        right.append(clock_box)
+        root.set_end_widget(right)
 
         self._reload_favorites()
         self._watch_favorites()
         self._update_clock()
+        self._refresh_weather()
         GLib.timeout_add_seconds(1, self._update_clock)
+        GLib.timeout_add_seconds(1800, self._refresh_weather)
 
         win.set_child(root)
         win.present()
@@ -176,7 +208,7 @@ class EasyReadBar(Gtk.Application):
     def _build_power_menu(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         icon = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
-        icon.set_pixel_size(36)
+        icon.set_pixel_size(56)
         lbl = Gtk.Label(label="Power")
         lbl.add_css_class("btn-text")
         box.append(icon)
@@ -257,6 +289,40 @@ class EasyReadBar(Gtk.Application):
             Gio.FileMonitorEvent.MOVED_IN,
         ):
             GLib.idle_add(self._reload_favorites)
+
+    def _refresh_weather(self):
+        def worker():
+            try:
+                req = urllib.request.Request(
+                    "https://wttr.in/?format=%t|%C&u",
+                    headers={"User-Agent": "curl/8.0"},
+                )
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    raw = resp.read().decode("utf-8").strip()
+                if "|" in raw:
+                    temp, cond = raw.split("|", 1)
+                    temp = temp.strip().lstrip("+")
+                    cond = cond.strip()
+                    if len(cond) > 18:
+                        cond = cond[:17] + "…"
+                    GLib.idle_add(self._set_weather_ui, temp, cond)
+                    return
+            except Exception:
+                pass
+            # Retry in 30s if offline or still connecting after login
+            GLib.timeout_add_seconds(30, self._retry_weather_once)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def _retry_weather_once(self):
+        self._refresh_weather()
+        return False
+
+    def _set_weather_ui(self, temp, cond):
+        self.temp_lbl.set_text(temp)
+        self.cond_lbl.set_text(cond)
+        return False
 
     def _update_clock(self):
         self.time_lbl.set_text(time.strftime("%-I:%M %p"))
