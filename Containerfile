@@ -48,7 +48,7 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
 # Cloud mounts (Google Drive, OneDrive, Nextcloud) and Online Accounts GUI
 RUN dnf install -y \
     gnome-online-accounts gnome-control-center \
-    gnome-online-accounts gnome-control-center-gtk \
+    gnome-online-accounts-gtk \
     gvfs-goa \
     evolution-data-server \
     gnome-calendar && \
