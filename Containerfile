@@ -48,7 +48,7 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
 # Cloud mounts (Google Drive, OneDrive, Nextcloud) and Online Accounts GUI
 RUN dnf install -y \
     gnome-online-accounts gnome-control-center \
-    gnome-online-accounts-gtk \
+    gnome-online-accounts-gtk gnome-keyring gnome-keyring-pam \
     gvfs-goa \
     evolution-data-server \
     gnome-calendar && \
@@ -62,6 +62,12 @@ RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
 COPY files/usr/share/icons/ /usr/share/icons/
 RUN if [ -f /usr/share/applications/org.gnome.Settings.desktop ]; then sed -i "s/^NoDisplay=.*/NoDisplay=true/" /usr/share/applications/org.gnome.Settings.desktop; grep -q "^NoDisplay=" /usr/share/applications/org.gnome.Settings.desktop || echo "NoDisplay=true" >> /usr/share/applications/org.gnome.Settings.desktop; fi
+COPY files/etc/xdg/autostart/ /etc/xdg/autostart/
+RUN systemctl --global enable gnome-keyring-daemon.socket && \
+    if [ -f /etc/pam.d/cosmic-greeter ] && ! grep -q "pam_gnome_keyring.so" /etc/pam.d/cosmic-greeter; then \
+      echo "auth       optional     pam_gnome_keyring.so" >> /etc/pam.d/cosmic-greeter && \
+      echo "session    optional     pam_gnome_keyring.so auto_start" >> /etc/pam.d/cosmic-greeter; \
+    fi
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
