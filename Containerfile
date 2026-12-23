@@ -47,8 +47,8 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
 
 # Cloud mounts (Google Drive, OneDrive, Nextcloud) and Online Accounts GUI
 RUN dnf install -y \
-    gnome-online-accounts \
-    gnome-online-accounts-gtk \
+    gnome-online-accounts gnome-control-center \
+    gnome-online-accounts gnome-control-center-gtk \
     gvfs-goa \
     evolution-data-server \
     gnome-calendar && \
@@ -61,6 +61,7 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
 RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
 COPY files/usr/share/icons/ /usr/share/icons/
+RUN if [ -f /usr/share/applications/org.gnome.Settings.desktop ]; then sed -i "s/^NoDisplay=.*/NoDisplay=true/" /usr/share/applications/org.gnome.Settings.desktop; grep -q "^NoDisplay=" /usr/share/applications/org.gnome.Settings.desktop || echo "NoDisplay=true" >> /usr/share/applications/org.gnome.Settings.desktop; fi
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
