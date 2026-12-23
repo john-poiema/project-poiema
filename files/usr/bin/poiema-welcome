@@ -190,7 +190,7 @@ class PoiemaWelcomeApp(Gtk.Application):
                 "Connect your accounts",
                 "Sign in to Google, Microsoft / Outlook, or Nextcloud for files and calendar.",
                 "Sign In to Accounts",
-                ["gnome-control-center", "online-accounts"],
+                ["gnome-online-accounts-gtk"],
             ),
             (
                 "4",

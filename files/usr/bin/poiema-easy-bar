@@ -345,7 +345,7 @@ class EasyReadBar(Gtk.Application):
         connect_acct = Gtk.Button(label="Connect Google / Outlook Account")
         connect_acct.add_css_class("cal-action")
         connect_acct.connect(
-            "clicked", lambda *_: launch_cmd(["gnome-control-center", "online-accounts"])
+            "clicked", lambda *_: launch_cmd(["gnome-online-accounts-gtk"])
         )
         pop_box.append(connect_acct)
 
