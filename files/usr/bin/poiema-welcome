@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -28,11 +28,20 @@ window {
     background-color: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 12px;
-    padding: 14px 16px;
+    padding: 12px 16px;
     color: #0f172a;
 }
+.step-badge {
+    background-color: #e0f2fe;
+    color: #0369a1;
+    font-size: 14px;
+    font-weight: 700;
+    border-radius: 999px;
+    min-width: 28px;
+    min-height: 28px;
+}
 .card-title {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     color: #0f172a;
 }
@@ -55,7 +64,7 @@ button.poiema-action:hover {
 
 class PoiemaWelcomeApp(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="org.poiema.Welcome")
+        super().__init__(application_id="org.projectpoiema.Welcome")
 
     def do_activate(self):
         provider = Gtk.CssProvider()
@@ -66,23 +75,25 @@ class PoiemaWelcomeApp(Gtk.Application):
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
         )
 
-        win = Gtk.ApplicationWindow(application=self, title="Welcome to Project Poiema")
-        win.set_default_size(580, 480)
-        win.set_resizable(False)
+        win = Gtk.ApplicationWindow(application=self)
+        win.set_title("Welcome to Project Poiema")
+        win.set_default_size(640, 620)
+        win.set_resizable(True)
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        root.set_margin_top(24)
-        root.set_margin_bottom(20)
-        root.set_margin_start(24)
-        root.set_margin_end(24)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        root.set_margin_top(20)
+        root.set_margin_bottom(18)
+        root.set_margin_start(22)
+        root.set_margin_end(22)
+        win.set_child(root)
 
         # Header
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        icon = Gtk.Image.new_from_icon_name("poiema-launcher")
-        icon.set_pixel_size(56)
+        icon = Gtk.Image.new_from_icon_name("poiema-logo")
+        icon.set_pixel_size(48)
         header.append(icon)
 
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title = Gtk.Label(label="Welcome to Project Poiema", xalign=0)
         title.add_css_class("welcome-title")
         subtitle = Gtk.Label(label="Create. Explore. Belong. — Let's get your computer ready.", xalign=0)
@@ -92,59 +103,87 @@ class PoiemaWelcomeApp(Gtk.Application):
         header.append(title_box)
         root.append(header)
 
-        # Action Cards
-        cards = [
+        # Scrollable 5-step list
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+
+        cards_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        scroll.set_child(cards_box)
+        root.append(scroll)
+
+        steps = [
             (
-                "Connect Your Cloud & Calendar",
-                "Sign in to Google, Microsoft / Outlook, or Nextcloud to sync your Drive files and panel calendar.",
-                "Sign In to Accounts",
-                ["gnome-online-accounts-gtk"],
-            ),
-            (
-                "Choose Your Desktop Look",
-                "Pick Easy Read, Horizon, Breeze, or Ember — switch layouts anytime with one click.",
+                "1",
+                "Choose your desktop",
+                "Easy Read, Horizon, Breeze, or Ember — switch layouts anytime.",
                 "Open Layout Picker",
                 ["poiema-layout-picker"],
             ),
             (
-                "Get Your Apps",
-                "Browse and install everyday applications and WebApps from the App Store.",
+                "2",
+                "Make things comfortable",
+                "Adjust text size, display scaling, contrast, and icon size.",
+                "Display Settings",
+                ["cosmic-settings"],
+            ),
+            (
+                "3",
+                "Connect your accounts",
+                "Sign in to Google, Microsoft / Outlook, or Nextcloud for files and calendar.",
+                "Sign In to Accounts",
+                ["gnome-control-center", "online-accounts"],
+            ),
+            (
+                "4",
+                "Get your everyday apps",
+                "Install browsers, email, video calls, documents, and WebApps.",
                 "Open App Store",
                 ["cosmic-store"],
             ),
+            (
+                "5",
+                "Protect your files",
+                "Set up automatic backups to keep your photos and documents safe.",
+                "Set Up Backups",
+                ["deja-dup"],
+            ),
         ]
 
-        for card_title, card_desc, btn_label, cmd in cards:
-            root.append(self._make_card(card_title, card_desc, btn_label, cmd))
+        for num, heading, desc, btn_label, cmd in steps:
+            cards_box.append(self._build_card(num, heading, desc, btn_label, cmd))
 
         # Footer
         footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        footer.set_margin_top(6)
+        check = Gtk.CheckButton(label="Show this window when I log in")
+        check.set_active(not FLAG_FILE.exists())
+        check.connect("toggled", self._on_toggle_autostart)
+        check.set_hexpand(True)
+        footer.append(check)
 
-        autostart_check = Gtk.CheckButton(label="Show this window when I log in")
-        autostart_check.set_active(not FLAG_FILE.exists())
-        autostart_check.connect("toggled", self._on_toggle_autostart)
-        autostart_check.set_hexpand(True)
-        footer.append(autostart_check)
-
-        close_btn = Gtk.Button(label="Done")
-        close_btn.connect("clicked", lambda *_: win.close())
-        footer.append(close_btn)
-
+        done_btn = Gtk.Button(label="Done")
+        done_btn.connect("clicked", lambda *_: win.close())
+        footer.append(done_btn)
         root.append(footer)
-        win.set_child(root)
+
         win.present()
 
-    def _make_card(self, title_text, desc_text, btn_label, cmd):
-        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+    def _build_card(self, step_num, title_text, desc_text, btn_label, cmd):
+        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         card.add_css_class("card")
 
-        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        badge = Gtk.Label(label=step_num)
+        badge.add_css_class("step-badge")
+        badge.set_valign(Gtk.Align.CENTER)
+        card.append(badge)
+
+        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text_box.set_hexpand(True)
 
         title = Gtk.Label(label=title_text, xalign=0)
         title.add_css_class("card-title")
-        desc = Gtk.Label(label=desc_text, xalign=0, wrap=True)
+        desc = Gtk.Label(label=desc_text, xalign=0)
+        desc.set_wrap(True)
         desc.add_css_class("card-desc")
 
         text_box.append(title)
@@ -160,10 +199,12 @@ class PoiemaWelcomeApp(Gtk.Application):
         return card
 
     def _launch(self, cmd):
+        # Fallback to cosmic-settings if a specific tool isn't installed yet
+        target = cmd if shutil.which(cmd[0]) else ["cosmic-settings"]
         try:
-            subprocess.Popen(cmd, start_new_session=True)
+            subprocess.Popen(target, start_new_session=True)
         except Exception as exc:
-            print(f"Failed to launch {cmd}: {exc}", file=sys.stderr)
+            print(f"Failed to launch {target}: {exc}", file=sys.stderr)
 
     def _on_toggle_autostart(self, check_btn):
         if check_btn.get_active():
