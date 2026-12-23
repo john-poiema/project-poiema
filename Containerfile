@@ -60,6 +60,7 @@ RUN dnf install -y --nogpgcheck --repofrompath 'terra,https://repos.fyralabs.com
     dnf clean all
 RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
+COPY files/usr/share/icons/ /usr/share/icons/
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
