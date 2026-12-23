@@ -23,9 +23,11 @@ FAVORITES_PATH = os.path.expanduser(
 FRIENDLY_NAMES = {
     "firefox": "Internet",
     "org.mozilla.firefox": "Internet",
+    "google-chrome": "Internet",
+    "com.google.Chrome": "Internet",
     "com.system76.CosmicFiles": "Files",
     "com.system76.CosmicSettings": "Settings",
-    "com.system76.CosmicStore": "Apps Store",
+    "com.system76.CosmicStore": "Get Apps",
     "com.system76.CosmicTerm": "Terminal",
     "poiema-layout-picker": "Look",
 }
@@ -339,6 +341,13 @@ class EasyReadBar(Gtk.Application):
         open_cal.add_css_class("cal-action")
         open_cal.connect("clicked", lambda *_: launch_cmd(["gnome-calendar"]))
         pop_box.append(open_cal)
+
+        connect_acct = Gtk.Button(label="Connect Google / Outlook Account")
+        connect_acct.add_css_class("cal-action")
+        connect_acct.connect(
+            "clicked", lambda *_: launch_cmd(["gnome-control-center", "online-accounts"])
+        )
+        pop_box.append(connect_acct)
 
         popover = Gtk.Popover()
         popover.set_child(pop_box)
