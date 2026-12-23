@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Poiema Home
+Comment=Your everyday Project Poiema hub
+Exec=/usr/bin/poiema-home
+Icon=poiema-home
+Terminal=false
+Categories=System;Utility;
+StartupWMClass=org.projectpoiema.Home

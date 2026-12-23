@@ -27,6 +27,7 @@ FRIENDLY_NAMES = {
     "com.google.Chrome": "Internet",
     "com.system76.CosmicFiles": "Files",
     "com.system76.CosmicSettings": "Settings",
+    "poiema-home": "Home",
     "com.system76.CosmicStore": "Get Apps",
     "com.system76.CosmicTerm": "Terminal",
     "poiema-layout-picker": "Look",

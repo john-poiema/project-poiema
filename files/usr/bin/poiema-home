@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+import os
+import shutil
+import subprocess
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk, Gdk
+
+CSS = """
+window {
+    background-color: #f4f7fb;
+    color: #162436;
+}
+.home-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: #0f2942;
+}
+.home-subtitle {
+    font-size: 13px;
+    color: #4a607a;
+}
+.home-card {
+    background-color: #ffffff;
+    border: 1px solid #d8e2ee;
+    border-radius: 12px;
+    padding: 12px 14px;
+}
+.card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f2942;
+}
+.card-desc {
+    font-size: 12px;
+    color: #526780;
+}
+button.poiema-action {
+    background-color: #1565c0;
+    color: #ffffff;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 6px 14px;
+}
+button.poiema-action:hover {
+    background-color: #0d47a1;
+}
+.backup-banner {
+    background-color: #eef6ff;
+    border: 1px solid #c5dcf7;
+    border-radius: 10px;
+    padding: 10px 14px;
+}
+"""
+
+def launch(cmd):
+    subprocess.Popen(cmd, start_new_session=True)
+
+class PoiemaHomeWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Poiema Home")
+        self.set_default_size(640, 620)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        root.set_margin_top(20)
+        root.set_margin_bottom(20)
+        root.set_margin_start(22)
+        root.set_margin_end(22)
+        self.set_child(root)
+
+        # Header
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        icon = Gtk.Image.new_from_icon_name("poiema-home")
+        icon.set_pixel_size(52)
+        header.append(icon)
+
+        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title = Gtk.Label(label="Poiema Home", xalign=0)
+        title.add_css_class("home-title")
+        subtitle = Gtk.Label(label="Your everyday hub for apps, files, accounts, and help.", xalign=0)
+        subtitle.add_css_class("home-subtitle")
+        title_box.append(title)
+        title_box.append(subtitle)
+        header.append(title_box)
+        root.append(header)
+
+        # Search field
+        self.search = Gtk.SearchEntry(placeholder_text="Search settings, apps, files, or help...")
+        self.search.connect("search-changed", self.on_search_changed)
+        root.append(self.search)
+
+        # Scrollable cards list
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        scroll.set_child(self.list_box)
+        root.append(scroll)
+
+        self.cards = []
+        items = [
+            ("My Computer", "Adjust display, desktop layout, Wi-Fi, sound, and printers.", "Open Settings", self.open_computer),
+            ("My Apps", "Install browsers, email, video calls, and everyday WebApps.", "Get Apps", lambda: launch(["cosmic-store"])),
+            ("My Accounts", "Connect Google, Microsoft / Outlook, or Nextcloud for calendar and files.", "Manage Accounts", lambda: launch(["gnome-online-accounts-gtk"])),
+            ("My Files", "Browse your documents, photos, and connected cloud folders.", "Open Files", lambda: launch(["xdg-open", os.path.expanduser("~")])),
+            ("Get Remote Help", "Start a guided screen-sharing session with a trusted family member.", "Get Help", self.open_remote_help),
+            ("What's New", "Reopen the Project Poiema Welcome guide and layout picker.", "View Guide", lambda: launch(["poiema-welcome"])),
+        ]
+
+        for name, desc, btn_label, callback in items:
+            card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            card.add_css_class("home-card")
+
+            text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+            lbl = Gtk.Label(label=name, xalign=0)
+            lbl.add_css_class("card-title")
+            sub = Gtk.Label(label=desc, xalign=0, wrap=True)
+            sub.add_css_class("card-desc")
+            text_col.append(lbl)
+            text_col.append(sub)
+            card.append(text_col)
+
+            btn = Gtk.Button(label=btn_label)
+            btn.set_valign(Gtk.Align.CENTER)
+            btn.add_css_class("poiema-action")
+            btn.connect("clicked", lambda _, cb=callback: cb())
+            card.append(btn)
+
+            self.list_box.append(card)
+            self.cards.append((f"{name} {desc}".lower(), card))
+
+        # Optional file-protection banner
+        banner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        banner.add_css_class("backup-banner")
+        shield = Gtk.Image.new_from_icon_name("security-high-symbolic")
+        shield.set_pixel_size(24)
+        banner.append(shield)
+
+        b_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True)
+        b_title = Gtk.Label(label="Optional Personal File Backups", xalign=0)
+        b_title.add_css_class("card-title")
+        b_desc = Gtk.Label(
+            label="Your core system is already protected. You can also back up personal files anytime.",
+            xalign=0,
+            wrap=True,
+        )
+        b_desc.add_css_class("card-desc")
+        b_text.append(b_title)
+        b_text.append(b_desc)
+        banner.append(b_text)
+
+        backup_btn = Gtk.Button(label="Backups")
+        backup_btn.set_valign(Gtk.Align.CENTER)
+        backup_btn.connect("clicked", lambda *_: self.open_backups())
+        banner.append(backup_btn)
+        root.append(banner)
+
+    def on_search_changed(self, entry):
+        q = entry.get_text().strip().lower()
+        for haystack, card in self.cards:
+            card.set_visible(not q or q in haystack)
+
+    def open_computer(self):
+        if shutil.which("cosmic-settings"):
+            launch(["cosmic-settings"])
+        else:
+            launch(["poiema-layout-picker"])
+
+    def open_remote_help(self):
+        if shutil.which("rustdesk"):
+            launch(["rustdesk"])
+        else:
+            dialog = Gtk.AlertDialog()
+            dialog.set_message("Remote Help")
+            dialog.set_detail("Install a remote support app (like RustDesk) from Get Apps to share your screen with family.")
+            dialog.show(self)
+
+    def open_backups(self):
+        if shutil.which("deja-dup"):
+            launch(["deja-dup"])
+        else:
+            launch(["cosmic-store"])
+
+class PoiemaHomeApp(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.projectpoiema.Home")
+
+    def do_activate(self):
+        win = self.props.active_window or PoiemaHomeWindow(self)
+        win.present()
+
+if __name__ == "__main__":
+    PoiemaHomeApp().run()

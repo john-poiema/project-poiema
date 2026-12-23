@@ -68,6 +68,9 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
       echo "auth       optional     pam_gnome_keyring.so" >> /etc/pam.d/cosmic-greeter && \
       echo "session    optional     pam_gnome_keyring.so auto_start" >> /etc/pam.d/cosmic-greeter; \
     fi
+COPY files/usr/bin/poiema-home /usr/bin/poiema-home
+COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
+RUN chmod +x /usr/bin/poiema-home
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
