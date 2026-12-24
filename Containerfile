@@ -72,6 +72,7 @@ COPY files/usr/bin/poiema-home /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 RUN chmod +x /usr/bin/poiema-home
 COPY files/usr/lib/bootc-image-builder/iso.yaml /usr/lib/bootc-image-builder/iso.yaml
+RUN dnf install -y shim-x64 grub2-efi-x64 grub2-efi-x64-cdboot && dnf clean all
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
