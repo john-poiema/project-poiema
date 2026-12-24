@@ -1,0 +1,11 @@
+label: "PROJECT-POIEMA"
+grub2:
+  default: 0
+  timeout: 10
+  entries:
+    - name: "Try or Install Project Poiema"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb"
+      initrd: "/images/pxeboot/initrd.img"
+    - name: "Try or Install Project Poiema (Basic Graphics)"
+      linux: "/images/pxeboot/vmlinuz quiet rhgb nomodeset"
+      initrd: "/images/pxeboot/initrd.img"

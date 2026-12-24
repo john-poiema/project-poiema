@@ -1,0 +1,43 @@
+name: Build Live ISO (Titanoboa)
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Container image tag to build ISO from"
+        required: true
+        default: "latest"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free up runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h
+
+      - name: Build Live ISO with Titanoboa
+        id: build
+        uses: ublue-os/titanoboa@main
+        with:
+          image-ref: ghcr.io/john-poiema/project-poiema:${{ inputs.image_tag }}
+
+      - name: Rename and Checksum ISO
+        run: |
+          mkdir -p output
+          mv "${{ steps.build.outputs.iso-dest }}" output/project-poiema-alpha2.iso
+          (cd output && sha256sum project-poiema-alpha2.iso | tee project-poiema-alpha2.iso-CHECKSUM)
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-poiema-alpha2-iso
+          path: |
+            output/project-poiema-alpha2.iso
+            output/project-poiema-alpha2.iso-CHECKSUM
+          retention-days: 7
