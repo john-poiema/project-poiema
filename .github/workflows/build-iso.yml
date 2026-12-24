@@ -7,9 +7,13 @@ on:
         description: "Container image tag to build ISO from"
         required: true
         default: "latest"
+      release_tag:
+        description: "GitHub Release tag to create/update (e.g., alpha-2)"
+        required: true
+        default: "alpha-2"
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -30,14 +34,51 @@ jobs:
       - name: Rename and Checksum ISO
         run: |
           mkdir -p output
-          mv "${{ steps.build.outputs.iso-dest }}" output/project-poiema-alpha2.iso
-          (cd output && sha256sum project-poiema-alpha2.iso | tee project-poiema-alpha2.iso-CHECKSUM)
+          ISO_NAME="project-poiema-${{ inputs.release_tag }}.iso"
+          mv "${{ steps.build.outputs.iso-dest }}" "output/${ISO_NAME}"
+          (cd output && sha256sum "${ISO_NAME}" | tee "${ISO_NAME}-CHECKSUM")
 
       - name: Upload ISO Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: project-poiema-alpha2-iso
+          name: project-poiema-${{ inputs.release_tag }}-iso
           path: |
-            output/project-poiema-alpha2.iso
-            output/project-poiema-alpha2.iso-CHECKSUM
+            output/project-poiema-${{ inputs.release_tag }}.iso
+            output/project-poiema-${{ inputs.release_tag }}.iso-CHECKSUM
           retention-days: 7
+
+      - name: Prepare Release Assets (Split if over 1.9 GiB)
+        run: |
+          mkdir -p release_assets
+          ISO_NAME="project-poiema-${{ inputs.release_tag }}.iso"
+          ISO_PATH="output/${ISO_NAME}"
+          CHECKSUM_PATH="output/${ISO_NAME}-CHECKSUM"
+          MAX_BYTES=2040109465  # ~1.9 GiB
+
+          cp "${CHECKSUM_PATH}" release_assets/
+          FILE_SIZE=$(stat -c%s "${ISO_PATH}")
+
+          if [ "${FILE_SIZE}" -gt "${MAX_BYTES}" ]; then
+            echo "ISO is ${FILE_SIZE} bytes (> 1.9 GiB). Splitting into 1900M chunks..."
+            split -b 1900M -d --additional-suffix="" "${ISO_PATH}" "release_assets/${ISO_NAME}.part-"
+            (cd release_assets && cat "${ISO_NAME}.part-"* > /dev/null)
+            cat << INST > release_assets/REASSEMBLE.txt
+          To reassemble this split ISO on Linux or macOS:
+            cat ${ISO_NAME}.part-* > ${ISO_NAME}
+            sha256sum -c ${ISO_NAME}-CHECKSUM
+          INST
+          else
+            echo "ISO is ${FILE_SIZE} bytes (<= 1.9 GiB). Uploading single file."
+            cp "${ISO_PATH}" release_assets/
+          fi
+
+          ls -lh release_assets/
+
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: Project Poiema ${{ inputs.release_tag }}
+          prerelease: true
+          generate_release_notes: true
+          files: release_assets/*
