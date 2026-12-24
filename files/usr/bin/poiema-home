@@ -110,7 +110,6 @@ class PoiemaHomeWindow(Gtk.ApplicationWindow):
             ("My Apps", "Install browsers, email, video calls, and everyday WebApps.", "Get Apps", lambda: launch(["cosmic-store"])),
             ("My Accounts", "Connect Google, Microsoft / Outlook, or Nextcloud for calendar and files.", "Manage Accounts", lambda: launch(["gnome-online-accounts-gtk"])),
             ("My Files", "Browse your documents, photos, and connected cloud folders.", "Open Files", lambda: launch(["xdg-open", os.path.expanduser("~")])),
-            ("Google Drive", "Connect your Google Drive so your cloud files appear right inside Files.", "Connect Drive", lambda: launch(["poiema-connect-gdrive"])),
             ("Get Remote Help", "Start a guided screen-sharing session with a trusted family member.", "Get Help", self.open_remote_help),
             ("What's New", "Reopen the Project Poiema Welcome guide and layout picker.", "View Guide", lambda: launch(["poiema-welcome"])),
         ]

@@ -45,10 +45,10 @@ COPY files/usr/share/icons/hicolor/symbolic/status/poiema-update-symbolic.svg /u
 COPY files/usr/share/icons/hicolor/128x128/status/poiema-update.png /usr/share/icons/hicolor/128x128/status/poiema-update.png
 RUN FEDORA_VER="$(rpm -E %fedora)" && rpm --import "https://repos.fyralabs.com/terra${FEDORA_VER}/key.asc" && dnf install -y --repofrompath="terra,https://repos.fyralabs.com/terra${FEDORA_VER}" --setopt="terra.gpgkey=https://repos.fyralabs.com/terra${FEDORA_VER}/key.asc" --setopt="terra.gpgcheck=1" cosmic-ext-applet-weather && dnf clean all
 
-# Cloud mounts (Google Drive, OneDrive, Nextcloud) and Online Accounts GUI
+# Online Accounts GUI
 RUN dnf install -y \
     gnome-online-accounts gnome-control-center \
-    gnome-online-accounts-gtk gnome-keyring gnome-keyring-pam rclone fuse3 \
+    gnome-online-accounts-gtk gnome-keyring gnome-keyring-pam \
     gvfs-goa \
     evolution-data-server \
     gnome-calendar && \
@@ -71,9 +71,6 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
 COPY files/usr/bin/poiema-home /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 RUN chmod +x /usr/bin/poiema-home
-COPY files/usr/lib/systemd/user/rclone-gdrive.service /usr/lib/systemd/user/rclone-gdrive.service
-COPY files/usr/bin/poiema-connect-gdrive /usr/bin/poiema-connect-gdrive
-RUN chmod +x /usr/bin/poiema-connect-gdrive && systemctl --global enable rclone-gdrive.service
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
