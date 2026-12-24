@@ -2,40 +2,42 @@
 set -euo pipefail
 
 PRESET="${1:-}"
-THEME_DIR="/usr/share/poiema/themes/${PRESET}"
-TARGET_DIR="${HOME}/.config/cosmic"
+PRESETS_DIR="/usr/share/poiema/presets"
+COSMIC_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic"
+BACKUP_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/poiema/layout-backups"
+MAX_BACKUPS=5
 
-if [[ -z "$PRESET" || ! -d "$THEME_DIR" ]]; then
-    echo "Usage: poiema-apply-theme <easy-read|horizon|breeze|ember>"
+if [[ -z "$PRESET" || ! -d "$PRESETS_DIR/$PRESET" ]]; then
+    echo "Usage: poiema-apply-theme <easy-read|horizon|breeze|ember>" >&2
     exit 1
 fi
 
-mkdir -p "$TARGET_DIR"
+# 1. Back up existing COSMIC config instead of deleting it
+if [[ -d "$COSMIC_CFG" ]]; then
+    mkdir -p "$BACKUP_ROOT"
+    STAMP="$(date +%Y%m%d-%H%M%S)"
+    BACKUP_DIR="$BACKUP_ROOT/cosmic-$STAMP"
+    mv "$COSMIC_CFG" "$BACKUP_DIR"
 
-rm -rf "${TARGET_DIR}"/com.system76.CosmicPanel* \
-       "${TARGET_DIR}"/com.system76.CosmicTheme.Mode \
-       "${TARGET_DIR}"/com.system76.CosmicBackground
+    # Safely prune backups beyond MAX_BACKUPS (keep newest 5)
+    mapfile -d '' -t ALL_BACKUPS < <(
+        find "$BACKUP_ROOT" -maxdepth 1 -mindepth 1 -type d -name 'cosmic-*' -printf '%T@ %p\0' \
+        | sort -z -rn \
+        | cut -z -d' ' -f2-
+    )
 
-cp -r /usr/share/cosmic/com.system76.CosmicPanel* "${TARGET_DIR}/" 2>/dev/null || true
-cp -r "${THEME_DIR}/." "${TARGET_DIR}/"
+    if (( ${#ALL_BACKUPS[@]} > MAX_BACKUPS )); then
+        rm -rf "${ALL_BACKUPS[@]:MAX_BACKUPS}"
+    fi
+fi
 
-pkill -x cosmic-panel || true
-echo "Applied Project Poiema theme: ${PRESET}"
+# 2. Apply the selected preset
+mkdir -p "$COSMIC_CFG"
+cp -a "$PRESETS_DIR/$PRESET/." "$COSMIC_CFG/"
 
-# Manage Easy Read custom bottom bar and its autostart entry
-AUTOSTART_FILE="$HOME/.config/autostart/poiema-easy-bar.desktop"
-if [ "$1" = "easy-read" ]; then
-    mkdir -p "$HOME/.config/autostart"
-    cat << 'DESKTOP' > "$AUTOSTART_FILE"
-[Desktop Entry]
-Type=Application
-Name=Poiema Easy Read Bar
-Exec=/usr/bin/poiema-easy-bar
-X-GNOME-Autostart-enabled=true
-DESKTOP
-    pkill -f poiema-easy-bar 2>/dev/null || true
-    nohup /usr/bin/poiema-easy-bar >/dev/null 2>&1 &
-else
-    rm -f "$AUTOSTART_FILE"
-    pkill -f poiema-easy-bar 2>/dev/null || true
+# 3. Notify calmly
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send -u normal -a "Project Poiema" -i poiema-home \
+        "Layout Updated" \
+        "Switched to $PRESET. Your previous layout was backed up automatically." || true
 fi
