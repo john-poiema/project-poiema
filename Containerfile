@@ -18,12 +18,10 @@ COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
 COPY files/usr/lib/bootc/kargs.d/10-poiema-plymouth.toml /usr/lib/bootc/kargs.d/10-poiema-plymouth.toml
 
 RUN dnf install -y plymouth-plugin-script && \
-    KVER=$(ls /usr/lib/modules | head -n 1) && \
-    dracut --no-hostonly --kver "$KVER" --reproducible -v --add "dmsquash-live dmsquash-live-autooverlay pollcdrom" --force "/usr/lib/modules/$KVER/initramfs.img" && \
     dnf clean all && \
     plymouth-set-default-theme poiema && \
     KERNEL_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core | head -n 1) && \
-    dracut --no-hostonly --kver "$KERNEL_VERSION" --reproducible -v --add ostree -f "/lib/modules/$KERNEL_VERSION/initramfs.img"
+    dracut --no-hostonly --kver "$KERNEL_VERSION" --reproducible -v --add "ostree dmsquash-live dmsquash-live-autooverlay pollcdrom" -f "/lib/modules/$KERNEL_VERSION/initramfs.img"
 
 # Project Poiema desktop themes, switcher, and default user layout
 COPY files/usr/share/poiema/themes /usr/share/poiema/themes
