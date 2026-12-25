@@ -18,6 +18,8 @@ COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
 COPY files/usr/lib/bootc/kargs.d/10-poiema-plymouth.toml /usr/lib/bootc/kargs.d/10-poiema-plymouth.toml
 
 RUN dnf install -y plymouth-plugin-script && \
+    KVER=$(ls /usr/lib/modules | head -n 1) && \
+    dracut --no-hostonly --kver "$KVER" --reproducible -v --add "dmsquash-live dmsquash-live-autooverlay pollcdrom" --force "/usr/lib/modules/$KVER/initramfs.img" && \
     dnf clean all && \
     plymouth-set-default-theme poiema && \
     KERNEL_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core | head -n 1) && \
@@ -72,7 +74,7 @@ COPY files/usr/bin/poiema-home /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 RUN chmod +x /usr/bin/poiema-home
 COPY files/usr/lib/bootc-image-builder/iso.yaml /usr/lib/bootc-image-builder/iso.yaml
-RUN dnf install -y shim-x64 grub2-efi-x64 grub2-efi-x64-cdboot && \
+RUN dnf install -y shim-x64 grub2-efi-x64 grub2-efi-x64-cdboot dracut-live && \
     mkdir -p /boot/efi/EFI/fedora /boot/efi/EFI/BOOT && \
     cp -av /usr/lib/efi/shim/*/EFI/fedora/. /boot/efi/EFI/fedora/ || true && \
     cp -av /usr/lib/efi/shim/*/EFI/BOOT/. /boot/efi/EFI/BOOT/ || true && \
