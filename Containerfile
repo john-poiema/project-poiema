@@ -17,7 +17,7 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
 COPY files/usr/lib/bootc/kargs.d/10-poiema-plymouth.toml /usr/lib/bootc/kargs.d/10-poiema-plymouth.toml
 
-RUN dnf install -y plymouth-plugin-script && \
+RUN dnf install -y plymouth-plugin-script dracut-live && \
     dnf clean all && \
     plymouth-set-default-theme poiema && \
     KERNEL_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core | head -n 1) && \
