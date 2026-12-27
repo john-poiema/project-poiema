@@ -118,3 +118,23 @@ RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
 
 # Install Deja Dup for the Welcome app's "Protect your files" step
 RUN dnf install -y deja-dup && dnf clean all
+
+# --- Live ISO User & Autologin Setup ---
+RUN useradd -m -G wheel -s /bin/bash liveuser && \
+    passwd -d liveuser && \
+    echo "liveuser ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/liveuser && \
+    chmod 440 /etc/sudoers.d/liveuser && \
+    mkdir -p /etc/greetd && \
+    cat <<'GREETD_EOF' > /etc/greetd/config.toml
+[terminal]
+vt = 1
+
+[initial_session]
+command = "cosmic-session"
+user = "liveuser"
+
+[default_session]
+command = "cosmic-greeter"
+user = "cosmic-greeter"
+GREETD_EOF
+RUN systemctl enable cosmic-greeter.service || systemctl enable greetd.service
