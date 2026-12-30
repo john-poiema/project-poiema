@@ -1,0 +1,51 @@
+# Project Poiema Anaconda interactive defaults (appended to anaconda-live's base
+# /usr/share/anaconda/interactive-defaults.ks during Live ISO layer build).
+#
+# Partitioning is intentionally profile-driven (poiema.conf [Storage]) rather
+# than using explicit `part` or `clearpart` directives, which avoids triggering
+# Anaconda's CUSTOM partitioning path and keeps Anaconda WebUI stable.
+
+# Single-disk autodetect (WebUI-safe: only emits `ignoredisk --only-use=<dev>`)
+%pre --erroronfail --log=/tmp/poiema-disk-detect.log
+#!/bin/bash
+set -euo pipefail
+
+part_include=/tmp/poiema-part-include.ks
+: > "$part_include"
+
+mapfile -t install_disks < <(
+  for sysdev in /sys/block/*; do
+    dev=$(basename "$sysdev")
+    case "$dev" in
+      loop*|ram*|zram*|sr*|fd*|md*|dm-*)
+        continue
+        ;;
+    esac
+    [[ -b "/dev/$dev" ]] || continue
+    [[ -r "$sysdev/ro" && "$(cat "$sysdev/ro")" == "1" ]] && continue
+    [[ -r "$sysdev/removable" && "$(cat "$sysdev/removable")" == "1" ]] && continue
+    printf '%s\n' "$dev"
+  done | sort
+)
+
+if [[ "${#install_disks[@]}" -eq 1 ]]; then
+  printf 'ignoredisk --only-use=%s\n' "${install_disks[0]}" > "$part_include"
+  echo "Single install disk detected: ${install_disks[0]}"
+else
+  printf '# %s installable disks detected; user will choose in Anaconda\n' "${#install_disks[@]}" > "$part_include"
+  printf 'Installable disks: %s\n' "${install_disks[*]:-none}"
+fi
+%end
+
+%include /tmp/poiema-part-include.ks
+
+# Ensure clean EFI directory before bootloader installation (matches efi_dir = fedora)
+%pre-install --erroronfail --log=/tmp/poiema-pre-install.log
+rm -rf /mnt/sysroot/boot/efi/EFI/fedora
+%end
+
+# Install the clean Project Poiema bootc container image (no liveuser or live ISO bloat)
+ostreecontainer --url=__IMAGE_REF__:__IMAGE_TAG__ --transport=__INSTALL_TRANSPORT__ --no-signature-verification
+
+%include /usr/share/anaconda/post-scripts/poiema-bootc-switch.ks
+%include /usr/share/anaconda/post-scripts/poiema-btrfs-zstd.ks

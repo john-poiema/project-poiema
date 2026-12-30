@@ -41,6 +41,8 @@ FRIENDLY_NAMES = {
     "com.system76.CosmicStore": "All Apps",
     "com.system76.CosmicTerm": "Terminal",
     "poiema-layout-picker": "Look",
+    "poiema-install": "Install",
+    "liveinst": "Install",
 }
 
 WMO_CODES = {

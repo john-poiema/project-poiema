@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Project Poiema Live ISO Welcome & Guided Install Launcher.
+
+Matches the calm, high-contrast aesthetic of poiema-welcome. Gives live USB
+users a clear choice between trying the desktop safely or installing Project
+Poiema, and checks internet connectivity before launching Anaconda when the
+ISO uses registry transport.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+ENV_FILE = Path("/etc/poiema-live-iso.env")
+
+CSS = """
+window {
+    background-color: #f8f9fb;
+    color: #1e293b;
+}
+.live-title {
+    font-size: 26px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.live-subtitle {
+    font-size: 14px;
+    color: #475569;
+}
+.card {
+    background-color: #ffffff;
+    border: 1px solid #d5dce6;
+    border-radius: 14px;
+    padding: 16px 18px;
+    color: #1e293b;
+}
+.card-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.card-desc {
+    font-size: 14px;
+    color: #475569;
+}
+.status-ok {
+    background-color: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #166534;
+    font-size: 13px;
+    font-weight: 600;
+}
+.status-warn {
+    background-color: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #92400e;
+    font-size: 13px;
+    font-weight: 600;
+}
+.status-checking {
+    background-color: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 10px 14px;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+}
+button.poiema-primary {
+    background-image: none;
+    background-color: #0369a1;
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 700;
+    border-radius: 10px;
+    padding: 10px 18px;
+    border: none;
+}
+button.poiema-primary:hover {
+    background-color: #075985;
+}
+button.poiema-secondary {
+    background-image: none;
+    background-color: #e2e8f0;
+    color: #0f172a;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 10px;
+    padding: 10px 18px;
+    border: 1px solid #cbd5e1;
+}
+button.poiema-secondary:hover {
+    background-color: #cbd5e1;
+}
+button.poiema-subtle {
+    background-image: none;
+    background-color: transparent;
+    color: #0369a1;
+    font-size: 13px;
+    font-weight: 600;
+    border: none;
+    box-shadow: none;
+    padding: 4px 8px;
+}
+button.poiema-subtle:hover {
+    text-decoration: underline;
+}
+"""
+
+
+def load_live_metadata(env_path: Path = ENV_FILE) -> dict[str, str]:
+    """Read key=value metadata written by iso/build-live.sh."""
+    data = {
+        "POIEMA_LIVE_IMAGE_REF": "ghcr.io/john-poiema/project-poiema",
+        "POIEMA_LIVE_IMAGE_TAG": "latest",
+        "POIEMA_LIVE_OFFLINE_PAYLOAD": "false",
+        "POIEMA_LIVE_INSTALL_TRANSPORT": "registry",
+    }
+    if not env_path.is_file():
+        return data
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        data[key.strip()] = value.strip().strip('"').strip("'")
+    return data
+
+
+def is_offline_payload(meta: dict[str, str]) -> bool:
+    return meta.get("POIEMA_LIVE_OFFLINE_PAYLOAD", "false").lower() == "true"
+
+
+def check_registry_reachable(host: str = "ghcr.io", port: int = 443, timeout: float = 3.0) -> bool:
+    """Return True if the container registry is reachable over TCP."""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def launch_installer() -> bool:
+    """Launch Anaconda Live Installer (`liveinst`) detached."""
+    liveinst = shutil.which("liveinst") or "/usr/bin/liveinst"
+    if not Path(liveinst).exists():
+        return False
+    subprocess.Popen([liveinst], start_new_session=True)
+    return True
+
+
+def open_network_settings() -> None:
+    """Open COSMIC network settings so the user can join Wi-Fi."""
+    if shutil.which("cosmic-settings"):
+        subprocess.Popen(["cosmic-settings", "network"], start_new_session=True)
+    elif shutil.which("nm-connection-editor"):
+        subprocess.Popen(["nm-connection-editor"], start_new_session=True)
+
+
+def run_gui(meta: dict[str, str]) -> int:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, GLib, Gtk
+
+    offline_ok = is_offline_payload(meta)
+
+    class PoiemaLiveWelcomeApp(Gtk.Application):
+        def __init__(self) -> None:
+            super().__init__(application_id="org.projectpoiema.LiveWelcome")
+            self.status_label: Gtk.Label | None = None
+            self.status_box: Gtk.Box | None = None
+            self.wifi_row: Gtk.Box | None = None
+            self.install_btn: Gtk.Button | None = None
+            self.win: Gtk.ApplicationWindow | None = None
+
+        def do_activate(self) -> None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(CSS.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(),
+                provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+
+            win = Gtk.ApplicationWindow(application=self)
+            win.set_title("Welcome to Project Poiema")
+            win.set_default_size(640, 520)
+            win.set_resizable(True)
+            self.win = win
+
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+            root.set_margin_top(24)
+            root.set_margin_bottom(22)
+            root.set_margin_start(24)
+            root.set_margin_end(24)
+            win.set_child(root)
+
+            # Header
+            header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+            icon_name = "poiema-welcome"
+            icon = Gtk.Image.new_from_icon_name(icon_name)
+            icon.set_pixel_size(52)
+            header.append(icon)
+
+            title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            title = Gtk.Label(label="Welcome to Project Poiema", xalign=0)
+            title.add_css_class("live-title")
+            subtitle = Gtk.Label(
+                label="You are running Project Poiema from USB. Try it safely, or install it when you are ready.",
+                xalign=0,
+            )
+            subtitle.set_wrap(True)
+            subtitle.add_css_class("live-subtitle")
+            title_box.append(title)
+            title_box.append(subtitle)
+            header.append(title_box)
+            root.append(header)
+
+            # Card 1: Try Project Poiema
+            try_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+            try_card.add_css_class("card")
+
+            try_title = Gtk.Label(label="Try Project Poiema without making changes", xalign=0)
+            try_title.add_css_class("card-title")
+            try_desc = Gtk.Label(
+                label="Explore the desktop, try out Easy Read and other layouts, and test your Wi-Fi and sound. Nothing on your computer's hard drive will be changed.",
+                xalign=0,
+            )
+            try_desc.set_wrap(True)
+            try_desc.add_css_class("card-desc")
+
+            try_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            try_btn = Gtk.Button(label="Try Project Poiema")
+            try_btn.add_css_class("poiema-secondary")
+            try_btn.connect("clicked", lambda *_: win.close())
+            try_actions.append(try_btn)
+
+            try_card.append(try_title)
+            try_card.append(try_desc)
+            try_card.append(try_actions)
+            root.append(try_card)
+
+            # Card 2: Install Project Poiema
+            install_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            install_card.add_css_class("card")
+
+            install_title = Gtk.Label(label="Install Project Poiema on this computer", xalign=0)
+            install_title.add_css_class("card-title")
+            install_desc = Gtk.Label(
+                label="The guided installer will help you choose your drive and create your personal login account. You can always start it later from the Install button on the bar.",
+                xalign=0,
+            )
+            install_desc.set_wrap(True)
+            install_desc.add_css_class("card-desc")
+
+            # Connectivity banner
+            status_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            status_label = Gtk.Label(xalign=0)
+            status_label.set_wrap(True)
+            status_box.append(status_label)
+            self.status_box = status_box
+            self.status_label = status_label
+
+            # Wi-Fi helper buttons (shown only when online transport is offline)
+            wifi_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            wifi_btn = Gtk.Button(label="Open Wi-Fi Settings")
+            wifi_btn.add_css_class("poiema-secondary")
+            wifi_btn.connect("clicked", lambda *_: open_network_settings())
+
+            recheck_btn = Gtk.Button(label="Check Connection Again")
+            recheck_btn.add_css_class("poiema-subtle")
+            recheck_btn.connect("clicked", lambda *_: self._refresh_connectivity())
+
+            wifi_row.append(wifi_btn)
+            wifi_row.append(recheck_btn)
+            wifi_row.set_visible(False)
+            self.wifi_row = wifi_row
+
+            install_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            install_btn = Gtk.Button(label="Install Project Poiema")
+            install_btn.add_css_class("poiema-primary")
+            install_btn.connect("clicked", self._on_install_clicked)
+            self.install_btn = install_btn
+            install_actions.append(install_btn)
+
+            install_card.append(install_title)
+            install_card.append(install_desc)
+            install_card.append(status_box)
+            install_card.append(wifi_row)
+            install_card.append(install_actions)
+            root.append(install_card)
+
+            if offline_ok:
+                self._set_status(
+                    "status-ok",
+                    "Offline installation is ready — no internet connection required.",
+                    show_wifi=False,
+                )
+            else:
+                self._refresh_connectivity()
+
+            win.present()
+
+        def _set_status(self, css_class: str, message: str, show_wifi: bool) -> None:
+            if self.status_box is None or self.status_label is None or self.wifi_row is None:
+                return
+            for cls in ("status-ok", "status-warn", "status-checking"):
+                self.status_box.remove_css_class(cls)
+            self.status_box.add_css_class(css_class)
+            self.status_label.set_label(message)
+            self.wifi_row.set_visible(show_wifi)
+
+        def _refresh_connectivity(self) -> None:
+            self._set_status(
+                "status-checking",
+                "Checking internet connection...",
+                show_wifi=False,
+            )
+
+            def worker() -> None:
+                online = check_registry_reachable()
+                GLib.idle_add(self._apply_connectivity_result, online)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def _apply_connectivity_result(self, online: bool) -> bool:
+            if online:
+                self._set_status(
+                    "status-ok",
+                    "Internet connected — ready to install Project Poiema.",
+                    show_wifi=False,
+                )
+            else:
+                self._set_status(
+                    "status-warn",
+                    "No internet connection detected yet. Connect to Wi-Fi or plug in an Ethernet cable before installing.",
+                    show_wifi=True,
+                )
+            return False
+
+        def _on_install_clicked(self, *_args: object) -> None:
+            if launch_installer() and self.win is not None:
+                self.win.close()
+            else:
+                self._set_status(
+                    "status-warn",
+                    "Could not find the installer (liveinst). Please check the live image logs.",
+                    show_wifi=False,
+                )
+
+    app = PoiemaLiveWelcomeApp()
+    return app.run(None)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Project Poiema Live ISO Welcome and Installer Launcher"
+    )
+    parser.add_argument(
+        "--install-now",
+        action="store_true",
+        help="Launch the installer immediately when ready, or show Wi-Fi guidance if offline.",
+    )
+    args = parser.parse_args(argv)
+
+    meta = load_live_metadata()
+
+    if args.install_now:
+        if is_offline_payload(meta) or check_registry_reachable():
+            if launch_installer():
+                return 0
+
+    return run_gui(meta)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

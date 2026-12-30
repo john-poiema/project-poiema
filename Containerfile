@@ -26,11 +26,11 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
 COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
 COPY files/usr/lib/bootc/kargs.d/10-poiema-plymouth.toml /usr/lib/bootc/kargs.d/10-poiema-plymouth.toml
 
-RUN dnf install -y plymouth-plugin-script dracut-live && \
+RUN dnf install -y plymouth-plugin-script && \
     dnf clean all && \
     plymouth-set-default-theme poiema && \
     KERNEL_VERSION=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}\n' kernel-core | head -n 1) && \
-    dracut --no-hostonly --kver "$KERNEL_VERSION" --reproducible -v --add "ostree dmsquash-live dmsquash-live-autooverlay pollcdrom" -f "/lib/modules/$KERNEL_VERSION/initramfs.img"
+    dracut --no-hostonly --kver "$KERNEL_VERSION" --reproducible -v --add "ostree" -f "/lib/modules/$KERNEL_VERSION/initramfs.img"
 
 # Project Poiema desktop themes, switcher, and default user layout
 COPY files/usr/share/poiema/themes /usr/share/poiema/themes
@@ -87,14 +87,6 @@ COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /u
 COPY files/usr/share/applications/poiema-app-hub.desktop /usr/share/applications/poiema-app-hub.desktop
 RUN chmod 0755 /usr/bin/poiema-app-hub && \
     update-desktop-database /usr/share/applications || true
-COPY files/usr/lib/bootc-image-builder/iso.yaml /usr/lib/bootc-image-builder/iso.yaml
-RUN dnf install -y shim-x64 grub2-efi-x64 grub2-efi-x64-cdboot dracut-live && \
-    mkdir -p /boot/efi/EFI/fedora /boot/efi/EFI/BOOT && \
-    cp -av /usr/lib/efi/shim/*/EFI/fedora/. /boot/efi/EFI/fedora/ || true && \
-    cp -av /usr/lib/efi/shim/*/EFI/BOOT/. /boot/efi/EFI/BOOT/ || true && \
-    cp -av /usr/lib/efi/grub2/*/EFI/fedora/. /boot/efi/EFI/fedora/ || true && \
-    ls -laR /boot/efi/EFI && \
-    dnf clean all
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \
         if [ -f "$f" ]; then \
@@ -135,32 +127,11 @@ COPY files/etc/skel/.config/autostart/poiema-welcome.desktop /etc/skel/.config/a
 RUN chmod 0755 /usr/bin/poiema-welcome && \
     update-desktop-database /usr/share/applications || true
 
-RUN bootc container lint
-
 # Rebrand visible OS references to Project Poiema
 COPY build_files/rebrand.sh /tmp/rebrand.sh
 RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
 
-
 # Install Deja Dup for the Welcome app's "Protect your files" step
 RUN dnf install -y deja-dup && dnf clean all
 
-# --- Live ISO User & Autologin Setup ---
-RUN useradd -m -G wheel -s /bin/bash liveuser && \
-    passwd -d liveuser && \
-    echo "liveuser ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/liveuser && \
-    chmod 440 /etc/sudoers.d/liveuser && \
-    mkdir -p /etc/greetd && \
-    cat <<'GREETD_EOF' > /etc/greetd/config.toml
-[terminal]
-vt = 1
-
-[initial_session]
-command = "cosmic-session"
-user = "liveuser"
-
-[default_session]
-command = "cosmic-greeter"
-user = "cosmic-greeter"
-GREETD_EOF
-RUN systemctl enable cosmic-greeter.service || systemctl enable greetd.service
+RUN bootc container lint

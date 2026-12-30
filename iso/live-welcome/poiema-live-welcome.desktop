@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Project Poiema (Live)
+Comment=Try Project Poiema safely or launch the guided installer
+Exec=/usr/bin/poiema-live-welcome
+Icon=poiema-welcome
+Terminal=false
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=COSMIC;GNOME;KDE;XFCE;

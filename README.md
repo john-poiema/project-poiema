@@ -71,6 +71,14 @@ The image is defined by the `Containerfile` in this repository and built by GitH
 just build
 ```
 
+To build a bootable Live + Installable ISO (with isolated `liveuser` session and guided Anaconda installer), trigger the **Build Live Installable ISO** workflow (`.github/workflows/build-iso.yml`) or run locally:
+
+```bash
+just build-live-iso
+```
+
+See [docs/installable-iso.md](docs/installable-iso.md) for details on the two-layer ISO architecture, offline payload option, and GitHub Releases publishing flow.
+
 ## Project principles
 
 1. **The user is not a sysadmin.** Nothing important should require a terminal.

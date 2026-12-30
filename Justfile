@@ -363,6 +363,26 @@ rebuild-raw $target_image=("localhost/" + image_name) $tag=default_tag: && (_reb
 [group('Build Virtal Machine Image')]
 rebuild-iso $target_image=("localhost/" + image_name) $tag=default_tag: && (_rebuild-bib target_image tag "iso" "disk_config/iso.toml")
 
+# Build a bootable Live + Installable ISO using the isolated iso/ layer
+[group('Build Virtal Machine Image')]
+build-live-iso $tag=default_tag $offline="false":
+    #!/usr/bin/env bash
+    set -euox pipefail
+    IMAGE_REF="ghcr.io/{{ repo_organization }}/{{ image_name }}"
+    IMAGE_REF="${IMAGE_REF,,}"
+    sudo podman pull "${IMAGE_REF}:${tag}"
+    sudo podman build \
+      --cap-add sys_admin \
+      --security-opt label=disable \
+      --build-arg "BASE_IMAGE=${IMAGE_REF}:${tag}" \
+      --build-arg "IMAGE_REF=${IMAGE_REF}" \
+      --build-arg "IMAGE_TAG=${tag}" \
+      --build-arg "OFFLINE_PAYLOAD=${offline}" \
+      -t "localhost/{{ image_name }}-live:${tag}" \
+      -f iso/Containerfile \
+      iso
+    ./iso/assemble-iso.sh "localhost/{{ image_name }}-live:${tag}" ./output
+
 # Run a virtual machine with the specified image type and configuration
 _run-vm $target_image $tag $type $config:
     #!/usr/bin/env bash
