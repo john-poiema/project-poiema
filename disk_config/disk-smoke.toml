@@ -1,0 +1,10 @@
+# Disk configuration for CI QEMU boot smoke tests only.
+# Appends serial console + visible systemd status kargs so headless QEMU can
+# observe boot milestones without altering the production OS container image.
+
+[[customizations.filesystem]]
+mountpoint = "/"
+minsize = "20 GiB"
+
+[customizations.kernel]
+append = "console=ttyS0,115200n8 systemd.show_status=true loglevel=4"

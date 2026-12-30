@@ -10,7 +10,7 @@ ENV CARGO_HOME=/tmp/cargo HOME=/tmp
 WORKDIR /src/poiema-app-hub
 COPY src/poiema-app-hub/Cargo.toml src/poiema-app-hub/Cargo.lock ./
 COPY src/poiema-app-hub/src ./src
-RUN cargo build --release --locked
+RUN cargo test --locked && cargo build --release --locked
 
 # Base Image
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45
