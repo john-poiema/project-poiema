@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Poiema Contrast-Aware Theming
+Comment=Sample active wallpaper luminance and keep taskbar typography and icons readable
+Exec=/usr/bin/poiema-contrast
+OnlyShowIn=COSMIC;GNOME;
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

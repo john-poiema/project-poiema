@@ -1,0 +1,11 @@
+[Unit]
+Description=Trigger Poiema Contrast Engine on COSMIC Wallpaper Change
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+PathModified=%h/.config/cosmic/com.system76.CosmicBackground/v1/all
+Unit=poiema-contrast.service
+
+[Install]
+WantedBy=graphical-session.target

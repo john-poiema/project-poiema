@@ -1,0 +1,31 @@
+/* Project Poiema Contrast-Aware GNOME Shell Companion Stylesheet (Default)
+ *
+ * For AlmaLinux 10 Atomic / GNOME Shell themes, import the user's generated
+ * override at the top of gnome-shell.css (poiema-contrast refreshes it on
+ * login, preset switch, and wallpaper change):
+ *
+ *   @import url("file:///usr/share/poiema/contrast/gnome-shell-contrast.css");
+ *
+ * At runtime, poiema-contrast writes the active tokens to:
+ *   ~/.cache/poiema/gnome-shell-contrast.css
+ */
+
+.poiema-panel-light,
+.poiema-icon-charcoal {
+    color: #1F242B;
+}
+
+.poiema-panel-dark,
+.poiema-icon-white {
+    color: #F8FAFC;
+}
+
+#panel.poiema-panel-light {
+    color: #1F242B;
+    background-color: rgba(248, 250, 252, 0.65);
+}
+
+#panel.poiema-panel-dark {
+    color: #F8FAFC;
+    background-color: rgba(15, 23, 42, 0.55);
+}

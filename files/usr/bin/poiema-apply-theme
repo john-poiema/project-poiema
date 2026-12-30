@@ -59,7 +59,15 @@ rm -rf "${COSMIC_CFG}"/com.system76.CosmicPanel* \
 cp -a /usr/share/cosmic/com.system76.CosmicPanel* "$COSMIC_CFG/" 2>/dev/null || true
 cp -a "$THEME_DIR/." "$COSMIC_CFG/"
 
-# 3. Reload COSMIC panel and manage Easy Read custom bottom bar
+# 3. Recompute contrast-aware taskbar tokens & readability guardrail before reloading panels
+CONTRAST_BIN="${POIEMA_CONTRAST_BIN:-/usr/bin/poiema-contrast}"
+if [[ -x "$CONTRAST_BIN" ]]; then
+    "$CONTRAST_BIN" --force --preset "$PRESET" || true
+elif command -v poiema-contrast >/dev/null 2>&1; then
+    poiema-contrast --force --preset "$PRESET" || true
+fi
+
+# 4. Reload COSMIC panel and manage Easy Read custom bottom bar
 pkill -x cosmic-panel 2>/dev/null || true
 
 if [[ "$PRESET" == "easy-read" ]]; then
@@ -80,7 +88,7 @@ else
     pkill -f '/usr/bin/poiema-easy-bar' 2>/dev/null || true
 fi
 
-# 4. Notify calmly
+# 5. Notify calmly
 if command -v notify-send >/dev/null 2>&1; then
     notify-send -u normal -a "Project Poiema" -i poiema-home \
         "Layout Updated" \

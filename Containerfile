@@ -118,6 +118,16 @@ COPY files/usr/lib/systemd/user/poiema-update-notify.service /usr/lib/systemd/us
 COPY files/usr/lib/systemd/user/poiema-update-notify.timer /usr/lib/systemd/user/poiema-update-notify.timer
 RUN chmod 0755 /usr/bin/poiema-update-notify && \
     systemctl --global enable poiema-update-notify.timer
+
+# Project Poiema contrast-aware theme engine (poiema-contrast)
+RUN dnf install -y python3-pillow && dnf clean all
+COPY files/usr/bin/poiema-contrast /usr/bin/poiema-contrast
+COPY files/usr/share/poiema/contrast /usr/share/poiema/contrast
+COPY files/usr/lib/systemd/user/poiema-contrast.service /usr/lib/systemd/user/poiema-contrast.service
+COPY files/usr/lib/systemd/user/poiema-contrast-wallpaper.path /usr/lib/systemd/user/poiema-contrast-wallpaper.path
+RUN chmod 0755 /usr/bin/poiema-contrast && \
+    systemctl --global enable poiema-contrast.service poiema-contrast-wallpaper.path
+
 # Project Poiema Welcome App
 COPY files/usr/bin/poiema-welcome /usr/bin/poiema-welcome
 COPY files/usr/share/applications/poiema-welcome.desktop /usr/share/applications/poiema-welcome.desktop
