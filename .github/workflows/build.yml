@@ -15,15 +15,49 @@ on:
 
 env:
   IMAGE_REGISTRY: "ghcr.io/${{ github.repository_owner }}"  # do not edit
+  BIB_IMAGE: "quay.io/centos-bootc/bootc-image-builder:latest"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}-${{ inputs.brand_name}}-${{ inputs.stream_name }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build_push:
-    name: Build and push image
+  test:
+    name: Run unit and syntax tests
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Install Python test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3-pil python3-yaml
+
+      - name: Run Python test suite
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Check shell script syntax
+        run: |
+          set -euo pipefail
+          while IFS= read -r script; do
+            echo "Checking syntax: ${script}"
+            bash -n "${script}"
+          done < <(find build_files iso tests -maxdepth 2 -type f -name '*.sh' | sort)
+
+  build_push:
+    name: Build, verify, and publish candidate image
+    needs: [test]
+    runs-on: ubuntu-26.04
+    outputs:
+      digest: ${{ steps.push-image.outputs.digest }}
+      image_registry: ${{ steps.prepare-env.outputs.image_registry }}
+      image_name: ${{ steps.prepare-env.outputs.image_name }}
+      alias_tags: ${{ steps.gen-build-tags.outputs.alias_tags }}
 
     permissions:
       contents: read
@@ -50,71 +84,57 @@ jobs:
         id: image-name
         run: |
           IMAGE_NAME=$(just image_name)
-
-          echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
+          echo "IMAGE_NAME=${IMAGE_NAME}" >> "$GITHUB_ENV"
 
       - name: Default Tag
         id: gen-default-tag
         run: |
           DEFAULT_TAG=$(just generate-default-tag)
-
-          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> $GITHUB_ENV
+          echo "DEFAULT_TAG=${DEFAULT_TAG}" >> "$GITHUB_ENV"
 
       - name: Prepare environment
+        id: prepare-env
         run: |
           # Lowercase the image uri https://github.com/macbre/push-to-ghcr/issues/12
-          echo "IMAGE_REGISTRY=${IMAGE_REGISTRY,,}" >> ${GITHUB_ENV}
-          echo "IMAGE_NAME=${IMAGE_NAME,,}" >> ${GITHUB_ENV}
+          LOWER_REGISTRY="${IMAGE_REGISTRY,,}"
+          LOWER_NAME="${IMAGE_NAME,,}"
+          echo "IMAGE_REGISTRY=${LOWER_REGISTRY}" >> "${GITHUB_ENV}"
+          echo "IMAGE_NAME=${LOWER_NAME}" >> "${GITHUB_ENV}"
+          echo "image_registry=${LOWER_REGISTRY}" >> "${GITHUB_OUTPUT}"
+          echo "image_name=${LOWER_NAME}" >> "${GITHUB_OUTPUT}"
 
-      # This actually builds the container image
+      # Builds the container image (including cargo test for poiema-app-hub and bootc container lint)
       - name: Build Image
         id: build-image
         run: |
           just build \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+            "${IMAGE_NAME}" \
+            "${DEFAULT_TAG}"
 
-      # This is optional, this provides smaller delta updates
+      # Rechunk for smaller delta updates
       - name: Rechunk with rpm-ostree
         id: rechunk
         run: |
           just ostree-rechunk \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+            "${IMAGE_NAME}" \
+            "${DEFAULT_TAG}"
 
-      # If you are feeling adventurous, use the new distro agnostic rechunker
-      # https://github.com/coreos/chunkah
-      # You can delete the Rechunk with rpm-ostree portion then if you use this
-      #- name: Rechunk with Chunkah
-      #  id: rechunk
-      #  run: |
-      #    just rechunk \
-      #      ${IMAGE_NAME} \
-      #      ${DEFAULT_TAG}
+      # Inspect the built image before pushing anything to GHCR
+      - name: Verify built container image
+        id: verify-built-image
+        run: |
+          ./tests/verify-image.sh "localhost/${IMAGE_NAME}:${DEFAULT_TAG}"
 
       - name: Generate Build Tags
         id: gen-build-tags
         run: |
           alias_tags="$(just generate-build-tags \
-                        ${IMAGE_NAME} \
-                        ${DEFAULT_TAG})"
-
-          echo "Tags for this Action..."
+                        "${IMAGE_NAME}" \
+                        "${DEFAULT_TAG}")"
+          echo "User-facing promotion tags (applied only after smoke boot)..."
           echo "${alias_tags}"
-          echo "alias_tags=${alias_tags}" >> $GITHUB_OUTPUT
+          echo "alias_tags=${alias_tags}" >> "$GITHUB_OUTPUT"
 
-      - name: Tag Image
-        id: tag-images
-        env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
-        run: |
-          just tag-images \
-            "${IMAGE_NAME}" \
-            "${DEFAULT_TAG}" \
-            "${ALIAS_TAGS}"
-
-      # These `if` statements are so that pull requests for your custom images do not make it publish any packages under your name without you knowing
-      # They also check if the runner is on the default branch so that things like the merge queue (if you enable it), are going to work
       - name: Login to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -123,25 +143,22 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Push To GHCR
+      # Push ONLY to :candidate here — user-facing :latest is NOT updated until
+      # smoke_boot_and_promote boots this exact digest in UEFI QEMU.
+      - name: Push candidate image to GHCR
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         id: push-image
-        env:
-          ALIAS_TAGS: ${{ steps.gen-build-tags.outputs.alias_tags }}
         run: |
           set -euox pipefail
-          for tag in ${ALIAS_TAGS}; do
-            podman push --digestfile=/tmp/digestfile ${IMAGE_NAME}:${tag} ${IMAGE_REGISTRY}/${IMAGE_NAME}:${tag}
-          done
+          DATE="$(date +%Y%m%d)"
+          GIT_SHA="$(git rev-parse --short HEAD)"
+          podman push --digestfile=/tmp/digestfile "localhost/${IMAGE_NAME}:${DEFAULT_TAG}" "${IMAGE_REGISTRY}/${IMAGE_NAME}:candidate"
+          podman push "localhost/${IMAGE_NAME}:${DEFAULT_TAG}" "${IMAGE_REGISTRY}/${IMAGE_NAME}:candidate-${DATE}-${GIT_SHA}"
 
-          digest=$(< /tmp/digestfile)
+          digest="$(< /tmp/digestfile)"
+          echo "Pushed candidate digest: ${digest}"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
-          echo "digest=${digest}" >> $GITHUB_OUTPUT
-
-      # This section is optional and only needs to be enabled if you plan on distributing
-      # your project for others to consume. You will need to create a public and private key
-      # using Cosign and save the private key as a repository secret in Github for this workflow
-      # to consume. For more details, review the image signing section of the README.
       - name: Install Cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
@@ -160,7 +177,7 @@ jobs:
           # https://github.com/containers/container-libs/issues/388
           # https://github.com/coreos/rpm-ostree/issues/5509
           # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
-          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
+          cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
       - name: Verify signed container image
         id: verify-image
@@ -172,3 +189,130 @@ jobs:
           # installed systems enforcing /etc/containers/policy.json never lock out updates.
           cosign verify --key cosign.pub "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
 
+  smoke_boot_and_promote:
+    name: Smoke-boot candidate in QEMU and promote to latest
+    needs: [build_push]
+    if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Maximize build space
+        uses: ublue-os/remove-unwanted-software@695eb75bc387dbcd9685a8e72d23439d8686cba6
+
+      - name: Keep bwrap children in parent AppArmor profile (Ubuntu 26.04)
+        run: |
+          if sudo test -r /etc/apparmor.d/bwrap-userns-restrict &&
+             sudo test -r /sys/kernel/security/apparmor/profiles &&
+             sudo grep -qx 'bwrap (enforce)' /sys/kernel/security/apparmor/profiles; then
+            printf '%s\n' 'priority=100 allow file rwlkm /**,' 'priority=100 allow ix /**,' \
+              | sudo tee /etc/apparmor.d/local/bwrap-userns-restrict >/dev/null
+            sudo apparmor_parser -Q /etc/apparmor.d/bwrap-userns-restrict
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+            echo "Installed bwrap AppArmor override for bootc-image-builder."
+          else
+            echo "bwrap-userns-restrict not enforced on this runner; skipping."
+          fi
+
+      - name: Install QEMU, OVMF, and skopeo
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if sudo timeout 300 apt-get update -qq && \
+               sudo timeout 300 apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf skopeo; then
+              break
+            fi
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Failed to install QEMU/OVMF/skopeo after 3 attempts."
+              exit 1
+            fi
+            sleep $((attempt * 15))
+          done
+          ls -la /dev/kvm || true
+
+      - name: Pull exact candidate digest and build smoke-test qcow2
+        env:
+          PINNED_REF: ${{ needs.build_push.outputs.image_registry }}/${{ needs.build_push.outputs.image_name }}@${{ needs.build_push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman pull "${PINNED_REF}"
+
+          mkdir -p output
+          sudo podman run --rm \
+            --privileged \
+            --security-opt label=type:unconfined_t \
+            -v "$(pwd)/output:/output" \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            -v "$(pwd)/disk_config/disk-smoke.toml:/config.toml:ro" \
+            "${BIB_IMAGE}" \
+            --type qcow2 \
+            --rootfs btrfs \
+            --use-librepo=True \
+            "${PINNED_REF}"
+
+          ls -lh output/qcow2/
+          sudo chown -R "$(id -u):$(id -g)" output/
+
+      - name: Boot qcow2 in headless UEFI QEMU
+        id: boot
+        run: |
+          set -euo pipefail
+          QCOW="$(ls output/qcow2/*.qcow2 | head -n 1)"
+          sudo -E GITHUB_OUTPUT="${GITHUB_OUTPUT}" ./tests/qemu-smoke-boot.sh \
+            --disk "${QCOW}" \
+            --log serial.log \
+            --timeout 900
+
+      - name: Upload QEMU boot serial log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-boot-serial-log
+          path: serial.log
+          retention-days: 7
+
+      - name: Confirm boot verdict before promotion
+        if: success() && steps.boot.outputs.passed != 'true'
+        run: |
+          echo "::error::QEMU boot step did not emit passed=true; refusing to promote candidate to :latest."
+          exit 1
+
+      - name: Install Cosign for promotion verification
+        if: success() && steps.boot.outputs.passed == 'true'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.5'
+
+      - name: Promote verified candidate digest to user-facing tags
+        if: success() && steps.boot.outputs.passed == 'true'
+        env:
+          IMAGE_BASE: ${{ needs.build_push.outputs.image_registry }}/${{ needs.build_push.outputs.image_name }}
+          DIGEST: ${{ needs.build_push.outputs.digest }}
+          ALIAS_TAGS: ${{ needs.build_push.outputs.alias_tags }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          PINNED_REF="${IMAGE_BASE}@${DIGEST}"
+
+          # Verify the exact digest that passed QEMU boot carries a valid Cosign signature
+          cosign verify --key cosign.pub "${PINNED_REF}"
+
+          for tag in ${ALIAS_TAGS}; do
+            echo "Promoting ${PINNED_REF} -> ${IMAGE_BASE}:${tag}"
+            skopeo copy --preserve-digests \
+              --src-creds "${GH_ACTOR}:${GH_TOKEN}" \
+              --dest-creds "${GH_ACTOR}:${GH_TOKEN}" \
+              "docker://${PINNED_REF}" \
+              "docker://${IMAGE_BASE}:${tag}"
+          done
+
+          # Final check on :latest as users will pull it
+          cosign verify --key cosign.pub "${IMAGE_BASE}:latest"
