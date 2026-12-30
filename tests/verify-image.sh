@@ -63,7 +63,7 @@ PY
   [[ -s "${kernels[0]}/vmlinuz" ]] || { echo "ERROR: Missing vmlinuz in ${kernels[0]}" >&2; exit 1; }
   [[ -s "${kernels[0]}/initramfs.img" ]] || { echo "ERROR: Missing initramfs.img in ${kernels[0]}" >&2; exit 1; }
 
-  echo "6. Checking key systemd units..."
+  echo "6. Checking key systemd units and Greenboot rollback protection..."
   for unit in poiema-contrast.service poiema-update-notify.timer; do
     systemctl --global is-enabled "${unit}" >/dev/null || { echo "ERROR: Global user unit not enabled: ${unit}" >&2; exit 1; }
   done
@@ -71,6 +71,12 @@ PY
     echo "ERROR: Missing cosmic-greeter.service / greetd.service" >&2
     exit 1
   fi
+  systemctl is-enabled greenboot-healthcheck.service >/dev/null || { echo "ERROR: greenboot-healthcheck.service is not enabled" >&2; exit 1; }
+  [[ -x /usr/lib/greenboot/check/required.d/10-poiema-greeter.sh ]] || { echo "ERROR: Missing executable 10-poiema-greeter.sh" >&2; exit 1; }
+  [[ -x /usr/lib/greenboot/red.d/10-poiema-record-rollback.sh ]] || { echo "ERROR: Missing executable 10-poiema-record-rollback.sh" >&2; exit 1; }
+  [[ -x /usr/bin/poiema-rollback-notify ]] || { echo "ERROR: Missing executable /usr/bin/poiema-rollback-notify" >&2; exit 1; }
+  [[ -s /usr/lib/systemd/system/greenboot-healthcheck.service.d/10-poiema-desktop.conf ]] || { echo "ERROR: Missing Greenboot desktop drop-in" >&2; exit 1; }
+  [[ ! -f /usr/lib/greenboot/check/required.d/01_repository_dns_check.sh ]] || { echo "ERROR: DNS required health check must not be installed (breaks offline laptops)" >&2; exit 1; }
 
   echo "All in-image verification checks passed."
 '

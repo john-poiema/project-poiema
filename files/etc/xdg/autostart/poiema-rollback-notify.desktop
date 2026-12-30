@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Project Poiema Recovery Notice
+Comment=Calmly inform the user if an update was automatically rolled back
+Exec=/usr/bin/poiema-rollback-notify
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
