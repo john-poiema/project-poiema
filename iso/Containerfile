@@ -1,0 +1,19 @@
+# Live ISO container layer for Project Poiema.
+#
+# Built strictly on top of the clean bootc OS image and consumed only to
+# assemble the bootable Live + Installable ISO. None of the live-only packages,
+# liveuser account, or autologin configuration ever enter the installed OS image.
+
+ARG BASE_IMAGE=ghcr.io/john-poiema/project-poiema:latest
+FROM ${BASE_IMAGE}
+
+ARG IMAGE_REF=ghcr.io/john-poiema/project-poiema
+ARG IMAGE_TAG=latest
+ARG OFFLINE_PAYLOAD=false
+
+COPY . /tmp/poiema-iso
+RUN IMAGE_REF="${IMAGE_REF}" \
+    IMAGE_TAG="${IMAGE_TAG}" \
+    OFFLINE_PAYLOAD="${OFFLINE_PAYLOAD}" \
+    /tmp/poiema-iso/build-live.sh && \
+    rm -rf /tmp/poiema-iso

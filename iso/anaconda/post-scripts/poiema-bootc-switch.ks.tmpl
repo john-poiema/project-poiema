@@ -1,0 +1,6 @@
+# Point the installed system's bootc origin at the public GHCR image so
+# future atomic updates (`bootc upgrade` / staged updates) follow the
+# published Project Poiema image cleanly.
+%post --erroronfail --log=/tmp/poiema-bootc-switch.log
+bootc switch --mutate-in-place --transport registry __IMAGE_REF__:__IMAGE_TAG__
+%end
