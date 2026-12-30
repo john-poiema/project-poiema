@@ -28,6 +28,7 @@ podman run --rm --entrypoint /usr/bin/bash "${IMAGE_REF}" -euo pipefail -c '
     /usr/bin/poiema-update-notify; do
     [[ -x "${bin}" ]] || { echo "ERROR: Missing executable ${bin}" >&2; exit 1; }
   done
+  [[ -s /etc/skel/.config/autostart/poiema-easy-bar.desktop ]] || { echo "ERROR: Missing /etc/skel/.config/autostart/poiema-easy-bar.desktop for default Easy Read layout" >&2; exit 1; }
 
   echo "3. Checking Cosign trust policy and public key..."
   [[ -s /usr/lib/pki/containers/project-poiema.pub ]] || { echo "ERROR: Missing Cosign public key" >&2; exit 1; }

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Regression tests for fresh-install Easy Read autostart, repo cleanup, and weather privacy/town picker."""
+
+from __future__ import annotations
+
+import ast
+import configparser
+import json
+import os
+import py_compile
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CONTAINERFILE = REPO_ROOT / "Containerfile"
+REBRAND_SH = REPO_ROOT / "build_files" / "rebrand.sh"
+EASY_BAR = REPO_ROOT / "files" / "usr" / "bin" / "poiema-easy-bar"
+EASY_BAR_SKEL_AUTOSTART = (
+    REPO_ROOT / "files" / "etc" / "skel" / ".config" / "autostart" / "poiema-easy-bar.desktop"
+)
+DISK_CONFIG_DIR = REPO_ROOT / "disk_config"
+ISO_TOML = DISK_CONFIG_DIR / "iso.toml"
+VERIFY_IMAGE = REPO_ROOT / "tests" / "verify-image.sh"
+
+
+def _extract_pure_weather_helpers():
+    """Load load_weather_config and save_weather_config from poiema-easy-bar without GTK."""
+    source = EASY_BAR.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(EASY_BAR))
+    wanted = {"load_weather_config", "save_weather_config"}
+    funcs = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted]
+    module_ast = ast.Module(body=funcs, type_ignores=[])
+    ast.fix_missing_locations(module_ast)
+    ns = {"os": os, "json": json, "WEATHER_CONFIG_PATH": "/tmp/unused-weather.json"}
+    exec(compile(module_ast, str(EASY_BAR), "exec"), ns)
+    return ns["load_weather_config"], ns["save_weather_config"]
+
+
+class TestFreshInstallAndCleanup(unittest.TestCase):
+    def test_easy_read_bar_autostarts_on_fresh_install(self):
+        self.assertTrue(EASY_BAR_SKEL_AUTOSTART.is_file())
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(EASY_BAR_SKEL_AUTOSTART, encoding="utf-8")
+        self.assertEqual(parser.get("Desktop Entry", "Exec"), "/usr/bin/poiema-easy-bar")
+        self.assertEqual(parser.get("Desktop Entry", "X-GNOME-Autostart-enabled"), "true")
+
+        cf = CONTAINERFILE.read_text(encoding="utf-8")
+        self.assertIn(
+            "COPY files/etc/skel/.config/autostart/poiema-easy-bar.desktop /etc/skel/.config/autostart/poiema-easy-bar.desktop",
+            cf,
+        )
+        self.assertIn("/etc/skel/.config/autostart/poiema-easy-bar.desktop", VERIFY_IMAGE.read_text(encoding="utf-8"))
+
+    def test_stray_readme_copy_deleted(self):
+        self.assertFalse((REPO_ROOT / "1nF8Aq_NMtssPDXDvctn-8ja4VUcLJFCe").exists())
+
+    def test_rebrand_urls_updated_from_alpha1(self):
+        text = REBRAND_SH.read_text(encoding="utf-8")
+        self.assertNotIn("project-poiema-alpha1", text)
+        self.assertIn('HOME_URL="https://github.com/john-poiema/project-poiema"', text)
+        self.assertIn('SUPPORT_URL="https://github.com/john-poiema/project-poiema/issues"', text)
+        self.assertIn('BUG_REPORT_URL="https://github.com/john-poiema/project-poiema/issues"', text)
+        self.assertIn('VENDOR_URL="https://github.com/john-poiema/project-poiema"', text)
+        self.assertIn('CPE_NAME="cpe:/o:projectpoiema:poiema:45"', text)
+
+    def test_disk_config_iso_toml_replaces_stale_ublue_templates(self):
+        self.assertFalse((DISK_CONFIG_DIR / "iso-gnome.toml").exists())
+        self.assertFalse((DISK_CONFIG_DIR / "iso-kde.toml").exists())
+        self.assertTrue(ISO_TOML.is_file())
+
+        parsed = tomllib.loads(ISO_TOML.read_text(encoding="utf-8"))
+        ks_contents = parsed["customizations"]["installer"]["kickstart"]["contents"]
+        self.assertNotIn("ublue-os/image-template", ks_contents)
+        self.assertIn("ghcr.io/john-poiema/project-poiema:latest", ks_contents)
+        self.assertIn("--enforce-container-sigpolicy", ks_contents)
+
+        enabled_modules = parsed["customizations"]["installer"]["modules"]["enable"]
+        self.assertIn("org.fedoraproject.Anaconda.Modules.Users", enabled_modules)
+        self.assertIn("org.fedoraproject.Anaconda.Modules.Network", enabled_modules)
+
+    def test_easy_bar_weather_discloses_ipwho_and_supports_manual_town(self):
+        py_compile.compile(str(EASY_BAR), doraise=True)
+        text = EASY_BAR.read_text(encoding="utf-8")
+        self.assertIn("ipwho.is", text)
+        self.assertIn("Enter your town", text)
+        self.assertIn("geocoding-api.open-meteo.com", text)
+
+        load_cfg, save_cfg = _extract_pure_weather_helpers()
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = os.path.join(tmp, "poiema", "weather.json")
+            self.assertEqual(load_cfg(cfg_path), {"mode": "auto"})
+
+            manual = {
+                "mode": "manual",
+                "city": "Austin, Texas",
+                "latitude": 30.2672,
+                "longitude": -97.7431,
+            }
+            save_cfg(manual, cfg_path)
+            loaded = load_cfg(cfg_path)
+            self.assertEqual(loaded, manual)
+
+            save_cfg({"mode": "auto"}, cfg_path)
+            self.assertEqual(load_cfg(cfg_path), {"mode": "auto"})
+
+
+if __name__ == "__main__":
+    unittest.main()

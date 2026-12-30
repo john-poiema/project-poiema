@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Poiema Easy Read Bar
+Comment=Launch the Project Poiema Easy Read bottom bar on login
+Exec=/usr/bin/poiema-easy-bar
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=COSMIC;

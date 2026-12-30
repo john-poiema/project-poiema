@@ -1,0 +1,23 @@
+# Bootc Image Builder Anaconda ISO configuration for Project Poiema.
+# Used by .github/workflows/build-disk.yml and `just build-iso`.
+# Keeps Users, Network, and Timezone modules enabled for COSMIC Atomic while
+# pointing installed systems at the signed Project Poiema GHCR image.
+
+[customizations.installer.kickstart]
+contents = """
+%post --erroronfail
+bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry ghcr.io/john-poiema/project-poiema:latest
+%end
+"""
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Runtime",
+  "org.fedoraproject.Anaconda.Modules.Network",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Timezone",
+]
+disable = [
+  "org.fedoraproject.Anaconda.Modules.Subscription",
+]

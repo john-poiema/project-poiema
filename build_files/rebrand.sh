@@ -6,13 +6,13 @@ sed -i 's/^NAME=.*/NAME="Project Poiema"/' /usr/lib/os-release
 sed -i 's/^PRETTY_NAME=.*/PRETTY_NAME="Project Poiema"/' /usr/lib/os-release
 sed -i 's/^ID=.*/ID=poiema/' /usr/lib/os-release
 sed -i 's/^ID_LIKE=.*/ID_LIKE="fedora"/' /usr/lib/os-release
-sed -i 's|^HOME_URL=.*|HOME_URL="https://github.com/john-poiema/project-poiema-alpha1"|' /usr/lib/os-release
-sed -i 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/john-poiema/project-poiema-alpha1/issues"|' /usr/lib/os-release
-sed -i 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/john-poiema/project-poiema-alpha1/issues"|' /usr/lib/os-release
+sed -i 's|^HOME_URL=.*|HOME_URL="https://github.com/john-poiema/project-poiema"|' /usr/lib/os-release
+sed -i 's|^SUPPORT_URL=.*|SUPPORT_URL="https://github.com/john-poiema/project-poiema/issues"|' /usr/lib/os-release
+sed -i 's|^BUG_REPORT_URL=.*|BUG_REPORT_URL="https://github.com/john-poiema/project-poiema/issues"|' /usr/lib/os-release
 sed -i 's/^DEFAULT_HOSTNAME=.*/DEFAULT_HOSTNAME="poiema"/' /usr/lib/os-release
-sed -i 's|^CPE_NAME=.*|CPE_NAME="cpe:/o:projectpoiema:poiema:43"|' /usr/lib/os-release
+sed -i 's|^CPE_NAME=.*|CPE_NAME="cpe:/o:projectpoiema:poiema:45"|' /usr/lib/os-release
 sed -i 's/^VENDOR_NAME=.*/VENDOR_NAME="Project Poiema"/' /usr/lib/os-release
-sed -i 's|^VENDOR_URL=.*|VENDOR_URL="https://github.com/john-poiema/project-poiema-alpha1"|' /usr/lib/os-release
+sed -i 's|^VENDOR_URL=.*|VENDOR_URL="https://github.com/john-poiema/project-poiema"|' /usr/lib/os-release
 sed -i 's/^LOGO=.*/LOGO=poiema-logo/' /usr/lib/os-release
 
 # 2. Replace System Release Strings

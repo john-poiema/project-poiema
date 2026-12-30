@@ -7,6 +7,7 @@ import re
 import subprocess
 import threading
 import time
+import urllib.parse
 import urllib.request
 
 ctypes.CDLL("libgtk4-layer-shell.so.0")
@@ -25,6 +26,11 @@ CONTRAST_CACHE_DIR = os.path.join(
 )
 CONTRAST_ENV_PATH = os.path.join(CONTRAST_CACHE_DIR, "contrast.env")
 CONTRAST_CSS_PATH = os.path.join(CONTRAST_CACHE_DIR, "easy-bar-contrast.css")
+WEATHER_CONFIG_PATH = os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+    "poiema",
+    "weather.json",
+)
 SYMBOLIC_ICON_ROOT = os.environ.get(
     "POIEMA_SYMBOLIC_ICON_DIR", "/usr/share/icons/poiema/symbolic"
 )
@@ -179,7 +185,77 @@ button.power-item, button.cal-action {
     font-weight: 600;
     padding: 8px 16px;
 }
+label.weather-note {
+    font-size: 12px;
+    opacity: 0.85;
+}
+label.weather-status {
+    font-size: 12px;
+    font-weight: 600;
+}
+button.town-action {
+    font-size: 13px;
+    font-weight: 600;
+    padding: 6px 12px;
+}
 """
+
+
+def load_weather_config(path=WEATHER_CONFIG_PATH):
+    """Return manual town coordinates if configured, else automatic IP mode."""
+    if not os.path.isfile(path):
+        return {"mode": "auto"}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if (
+            data.get("mode") == "manual"
+            and isinstance(data.get("latitude"), (int, float))
+            and isinstance(data.get("longitude"), (int, float))
+            and str(data.get("city", "")).strip()
+        ):
+            return {
+                "mode": "manual",
+                "city": str(data["city"]).strip(),
+                "latitude": float(data["latitude"]),
+                "longitude": float(data["longitude"]),
+            }
+    except (OSError, ValueError, TypeError):
+        pass
+    return {"mode": "auto"}
+
+
+def save_weather_config(cfg, path=WEATHER_CONFIG_PATH):
+    """Persist weather location preference to ~/.config/poiema/weather.json."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(cfg, fh, indent=2)
+        fh.write("\n")
+
+
+def geocode_town(query):
+    """Resolve a town or city name to (display_name, lat, lon) via Open-Meteo."""
+    cleaned = query.strip()
+    if not cleaned:
+        return None
+    params = urllib.parse.urlencode(
+        {"name": cleaned, "count": 1, "language": "en", "format": "json"}
+    )
+    url = f"https://geocoding-api.open-meteo.com/v1/search?{params}"
+    with urllib.request.urlopen(url, timeout=8) as r:
+        payload = json.loads(r.read().decode("utf-8"))
+    results = payload.get("results") or []
+    if not results:
+        return None
+    hit = results[0]
+    parts = [hit.get("name", cleaned)]
+    admin1 = hit.get("admin1")
+    country = hit.get("country")
+    if admin1 and admin1 != parts[0]:
+        parts.append(admin1)
+    elif country and country != parts[0]:
+        parts.append(country)
+    return (", ".join(parts), float(hit["latitude"]), float(hit["longitude"]))
 
 
 def read_contrast_env():
@@ -448,6 +524,43 @@ class EasyReadBar(Gtk.Application):
         self.forecast_list.append(Gtk.Label(label="Loading forecast…"))
         pop_box.append(self.forecast_list)
 
+        sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        pop_box.append(sep)
+
+        self.weather_note_lbl = Gtk.Label(xalign=0)
+        self.weather_note_lbl.set_wrap(True)
+        self.weather_note_lbl.set_max_width_chars(38)
+        self.weather_note_lbl.add_css_class("weather-note")
+        pop_box.append(self.weather_note_lbl)
+
+        town_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.town_entry = Gtk.Entry()
+        self.town_entry.set_placeholder_text("Enter your town (e.g. Springfield)")
+        self.town_entry.set_hexpand(True)
+        self.town_entry.connect("activate", self._on_set_town)
+
+        set_town_btn = Gtk.Button(label="Set Town")
+        set_town_btn.add_css_class("town-action")
+        set_town_btn.connect("clicked", self._on_set_town)
+
+        self.auto_loc_btn = Gtk.Button(label="Auto")
+        self.auto_loc_btn.set_tooltip_text("Switch back to automatic IP location via ipwho.is")
+        self.auto_loc_btn.add_css_class("town-action")
+        self.auto_loc_btn.connect("clicked", self._on_use_auto_location)
+
+        town_row.append(self.town_entry)
+        town_row.append(set_town_btn)
+        town_row.append(self.auto_loc_btn)
+        pop_box.append(town_row)
+
+        self.town_status_lbl = Gtk.Label(xalign=0)
+        self.town_status_lbl.set_wrap(True)
+        self.town_status_lbl.add_css_class("weather-status")
+        self.town_status_lbl.set_visible(False)
+        pop_box.append(self.town_status_lbl)
+
+        self._update_weather_location_note(load_weather_config())
+
         popover = Gtk.Popover()
         popover.set_child(pop_box)
 
@@ -548,16 +661,93 @@ class EasyReadBar(Gtk.Application):
         ):
             GLib.idle_add(self._reload_favorites)
 
+    def _update_weather_location_note(self, cfg):
+        if cfg.get("mode") == "manual":
+            city = cfg.get("city", "")
+            self.weather_note_lbl.set_text(
+                f"Using your saved town ({city}). No automatic IP location lookup is sent."
+            )
+            self.auto_loc_btn.set_visible(True)
+            if not self.town_entry.get_text():
+                self.town_entry.set_text(city)
+        else:
+            self.weather_note_lbl.set_text(
+                "Automatic weather sends a location lookup to ipwho.is and fetches forecasts from Open-Meteo. Enter a town below to avoid IP lookup."
+            )
+            self.auto_loc_btn.set_visible(False)
+
+    def _on_set_town(self, *_args):
+        query = self.town_entry.get_text().strip()
+        if not query:
+            self.town_status_lbl.set_text("Please enter a town or city name.")
+            self.town_status_lbl.set_visible(True)
+            return
+
+        self.town_status_lbl.set_text(f"Looking up {query}…")
+        self.town_status_lbl.set_visible(True)
+
+        def worker():
+            try:
+                match = geocode_town(query)
+            except Exception:
+                match = None
+            GLib.idle_add(self._finish_set_town, query, match)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_set_town(self, query, match):
+        if match is None:
+            self.town_status_lbl.set_text(
+                f"Could not find “{query}”. Try a nearby city or include the state."
+            )
+            self.town_status_lbl.set_visible(True)
+            return False
+
+        city, lat, lon = match
+        cfg = {
+            "mode": "manual",
+            "city": city,
+            "latitude": lat,
+            "longitude": lon,
+        }
+        try:
+            save_weather_config(cfg)
+        except OSError:
+            pass
+        self.town_entry.set_text(city)
+        self.town_status_lbl.set_text(f"Weather set to {city}.")
+        self.town_status_lbl.set_visible(True)
+        self._update_weather_location_note(cfg)
+        self._refresh_weather()
+        return False
+
+    def _on_use_auto_location(self, *_args):
+        cfg = {"mode": "auto"}
+        try:
+            save_weather_config(cfg)
+        except OSError:
+            pass
+        self.town_entry.set_text("")
+        self.town_status_lbl.set_text("Switched to automatic location via ipwho.is.")
+        self.town_status_lbl.set_visible(True)
+        self._update_weather_location_note(cfg)
+        self._refresh_weather()
+
     def _refresh_weather(self):
         def worker():
             try:
-                # 1. Auto-locate via IP
-                with urllib.request.urlopen("https://ipwho.is/", timeout=8) as r:
-                    loc = json.loads(r.read().decode("utf-8"))
-                lat, lon = loc["latitude"], loc["longitude"]
-                city = loc.get("city", "")
+                cfg = load_weather_config()
+                if cfg.get("mode") == "manual":
+                    lat, lon = cfg["latitude"], cfg["longitude"]
+                    city = cfg["city"]
+                else:
+                    # Auto-locate via IP (disclosed in the weather popover)
+                    with urllib.request.urlopen("https://ipwho.is/", timeout=8) as r:
+                        loc = json.loads(r.read().decode("utf-8"))
+                    lat, lon = loc["latitude"], loc["longitude"]
+                    city = loc.get("city", "")
 
-                # 2. Fetch current + 5-day Fahrenheit forecast from Open-Meteo
+                # Fetch current + 5-day Fahrenheit forecast from Open-Meteo
                 url = (
                     f"https://api.open-meteo.com/v1/forecast?"
                     f"latitude={lat}&longitude={lon}"
