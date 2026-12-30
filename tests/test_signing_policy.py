@@ -106,6 +106,45 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
             self.assertEqual(poiema_rules[0]["keyPath"], str(COSIGN_PUB))
             self.assertEqual(poiema_rules[0]["signedIdentity"], {"type": "matchRepository"})
 
+    def test_install_script_seeds_from_vendor_policy_or_defaults(self):
+        vendor_policy = {
+            "default": [{"type": "insecureAcceptAnything"}],
+            "transports": {
+                "docker": {
+                    "quay.io/fedora": [{"type": "insecureAcceptAnything"}],
+                }
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            # Case 1: /etc/containers/policy.json missing, vendor policy present
+            vendor_file = tmp_path / "vendor-policy.json"
+            vendor_file.write_text(json.dumps(vendor_policy), encoding="utf-8")
+            etc_policy = tmp_path / "etc" / "containers" / "policy.json"
+
+            env = os.environ.copy()
+            env["POLICY_PATH"] = str(etc_policy)
+            env["KEY_PATH"] = str(COSIGN_PUB)
+            env["REGISTRIES_CFG"] = str(REGISTRIES_YAML)
+            env["IMAGE_SCOPE"] = EXPECTED_SCOPE
+            env["VENDOR_POLICY_PATHS"] = str(vendor_file)
+
+            run = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            merged = json.loads(etc_policy.read_text(encoding="utf-8"))
+            self.assertIn("quay.io/fedora", merged["transports"]["docker"])
+            self.assertEqual(merged["transports"]["docker"][EXPECTED_SCOPE][0]["type"], "sigstoreSigned")
+
+            # Case 2: neither /etc nor vendor policy exists
+            fresh_policy = tmp_path / "fresh" / "policy.json"
+            env["POLICY_PATH"] = str(fresh_policy)
+            env["VENDOR_POLICY_PATHS"] = str(tmp_path / "nonexistent.json")
+            run2 = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(run2.returncode, 0, run2.stderr)
+            bootstrapped = json.loads(fresh_policy.read_text(encoding="utf-8"))
+            self.assertEqual(bootstrapped["default"], [{"type": "insecureAcceptAnything"}])
+            self.assertEqual(bootstrapped["transports"]["docker"][EXPECTED_SCOPE][0]["type"], "sigstoreSigned")
+
     def test_containerfile_installs_key_and_runs_policy_script(self):
         text = CONTAINERFILE.read_text(encoding="utf-8")
         self.assertIn(f"COPY cosign.pub {EXPECTED_KEY_PATH}", text)
