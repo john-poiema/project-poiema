@@ -76,6 +76,8 @@ RUN FEDORA_VER="$(rpm -E %fedora)" && rpm --import "https://repos.fyralabs.com/t
     dnf clean all
 RUN dnf install -y gtk4-layer-shell && dnf clean all
 COPY files/usr/bin/poiema-easy-bar /usr/bin/poiema-easy-bar
+COPY files/etc/skel/.config/autostart/poiema-easy-bar.desktop /etc/skel/.config/autostart/poiema-easy-bar.desktop
+RUN chmod 0755 /usr/bin/poiema-easy-bar
 COPY files/usr/share/icons/ /usr/share/icons/
 RUN if [ -f /usr/share/applications/org.gnome.Settings.desktop ]; then sed -i "s/^NoDisplay=.*/NoDisplay=true/" /usr/share/applications/org.gnome.Settings.desktop; grep -q "^NoDisplay=" /usr/share/applications/org.gnome.Settings.desktop || echo "NoDisplay=true" >> /usr/share/applications/org.gnome.Settings.desktop; fi
 COPY files/etc/xdg/autostart/ /etc/xdg/autostart/
