@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Poiema Desktop Layout
-GenericName=Desktop Theme & Layout Switcher
-Comment=Choose between Easy Read, Horizon, Breeze, and Ember desktop layouts
+GenericName=Desktop Layout Switcher
+Comment=Pick a simple, comfortable look for your desktop (Easy Read, Horizon, Breeze, or Ember)
 Exec=/usr/bin/poiema-layout-picker
 Icon=poiema-layout-picker
 Terminal=false
