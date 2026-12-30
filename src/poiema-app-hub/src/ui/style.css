@@ -70,9 +70,9 @@ button.cat-pill {
     color: #233b54;
     border: 1px solid #cbd7e6;
     border-radius: 999px;
-    padding: 7px 15px;
-    font-size: 14px;
-    font-weight: 600;
+    padding: 6px 13px;
+    font-size: 13px;
+    font-weight: 700;
     box-shadow: none;
 }
 
@@ -114,11 +114,23 @@ button.cat-pill.active-pill {
     border-radius: 12px;
     min-width: 52px;
     min-height: 52px;
-    padding: 8px;
+    padding: 4px;
 }
 
 .icon-tile image {
     color: #1565c0;
+}
+
+.monogram-tile {
+    border-radius: 12px;
+    min-width: 52px;
+    min-height: 52px;
+}
+
+.monogram-letter {
+    font-size: 24px;
+    font-weight: 800;
+    color: #ffffff;
 }
 
 .card-title {

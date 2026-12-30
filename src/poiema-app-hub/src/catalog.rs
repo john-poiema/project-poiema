@@ -29,10 +29,10 @@ impl Category {
         match self {
             Category::All => "All Popular",
             Category::StayInTouch => "Stay in Touch",
-            Category::BrowseAndWatch => "Browse & Watch",
-            Category::WriteAndOrganize => "Write & Organize",
-            Category::PhotosAndCreativity => "Photos & Create",
-            Category::GamesAndRelax => "Games & Reading",
+            Category::BrowseAndWatch => "Web & Video",
+            Category::WriteAndOrganize => "Write & Docs",
+            Category::PhotosAndCreativity => "Photos",
+            Category::GamesAndRelax => "Games & Books",
             Category::HelpAndTools => "Help & Tools",
         }
     }
@@ -72,6 +72,7 @@ pub struct CatalogEntry {
     pub plain_summary: &'static str,
     pub detail: &'static str,
     pub category: Category,
+    #[allow(dead_code)]
     pub fallback_icon: &'static str,
     pub accent_hex: &'static str,
     pub keywords: &'static [&'static str],

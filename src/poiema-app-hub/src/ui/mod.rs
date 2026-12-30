@@ -82,10 +82,20 @@ pub struct HubController {
 
 impl HubController {
     pub fn build_window(app: &Application) -> ApplicationWindow {
-        // Install Poiema App Hub CSS once per display
+        // Install Poiema App Hub CSS + per-brand monogram accent rules once per display
         if let Some(display) = gtk4::gdk::Display::default() {
+            let mut css = String::from(include_str!("style.css"));
+            css.push_str("\n.accent-1565c0 { background-color: #1565C0; }\n");
+            let mut seen_accents = std::collections::HashSet::new();
+            seen_accents.insert("#1565C0");
+            for entry in crate::catalog::CATALOG {
+                if seen_accents.insert(entry.accent_hex) {
+                    let cls = accent_css_class(entry.accent_hex);
+                    css.push_str(&format!(".{cls} {{ background-color: {}; }}\n", entry.accent_hex));
+                }
+            }
             let provider = CssProvider::new();
-            provider.load_from_data(include_str!("style.css"));
+            provider.load_from_data(&css);
             gtk4::style_context_add_provider_for_display(
                 &display,
                 &provider,
@@ -96,7 +106,7 @@ impl HubController {
         let window = ApplicationWindow::builder()
             .application(app)
             .title("Poiema App Hub")
-            .default_width(920)
+            .default_width(940)
             .default_height(680)
             .build();
         window.add_css_class("poiema-window");
@@ -125,17 +135,7 @@ impl HubController {
         let brand_box = GtkBox::new(Orientation::Horizontal, 12);
         brand_box.set_hexpand(true);
 
-        let app_icon = {
-            let has_branded = gtk4::gdk::Display::default()
-                .map(|d| IconTheme::for_display(&d).has_icon("poiema-app-hub"))
-                .unwrap_or(false);
-            if has_branded {
-                Image::from_icon_name("poiema-app-hub")
-            } else {
-                Image::from_icon_name("system-software-install-symbolic")
-            }
-        };
-        app_icon.set_pixel_size(44);
+        let app_icon = build_header_icon();
         brand_box.append(&app_icon);
 
         let title_col = GtkBox::new(Orientation::Vertical, 2);
@@ -318,16 +318,6 @@ impl HubController {
                 state.webapps.iter().any(|w| w.slug == slug)
             }
         }
-    }
-
-    pub fn icon_for_app_id(&self, app_id: &str, fallback: &str) -> Image {
-        if let Some(display) = gtk4::gdk::Display::default() {
-            let theme = IconTheme::for_display(&display);
-            if theme.has_icon(app_id) {
-                return Image::from_icon_name(app_id);
-            }
-        }
-        Image::from_icon_name(fallback)
     }
 
     pub fn switch_tab(self: &Rc<Self>, name: &str) {
@@ -824,16 +814,120 @@ pub fn clear_box(container: &GtkBox) {
     }
 }
 
-pub fn icon_widget_for_catalog(entry: &CatalogEntry, controller: &HubController) -> Image {
+fn accent_css_class(hex: &str) -> String {
+    let clean: String = hex
+        .trim_start_matches('#')
+        .chars()
+        .filter(|c| c.is_ascii_hexdigit())
+        .collect::<String>()
+        .to_lowercase();
+    if clean.len() == 6 {
+        format!("accent-{clean}")
+    } else {
+        "accent-1565c0".to_string()
+    }
+}
+
+fn build_header_icon() -> gtk4::Widget {
+    if let Some(display) = gtk4::gdk::Display::default() {
+        if IconTheme::for_display(&display).has_icon("poiema-app-hub") {
+            let img = Image::from_icon_name("poiema-app-hub");
+            img.set_pixel_size(46);
+            return img.upcast();
+        }
+    }
+
+    let mut candidates = vec![std::path::PathBuf::from(
+        "/usr/share/icons/hicolor/scalable/apps/poiema-app-hub.svg",
+    )];
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(
+            std::path::PathBuf::from(home)
+                .join(".local/share/icons/hicolor/scalable/apps/poiema-app-hub.svg"),
+        );
+    }
+    for path in candidates {
+        if path.is_file() {
+            let img = Image::from_file(&path);
+            img.set_pixel_size(46);
+            return img.upcast();
+        }
+    }
+
+    build_monogram_tile("Poiema", "#1565C0").upcast()
+}
+
+pub fn build_monogram_tile(name: &str, accent_hex: &str) -> GtkBox {
+    let tile = GtkBox::new(Orientation::Horizontal, 0);
+    tile.add_css_class("monogram-tile");
+    tile.add_css_class(&accent_css_class(accent_hex));
+    tile.set_size_request(52, 52);
+    tile.set_hexpand(false);
+    tile.set_vexpand(false);
+    tile.set_valign(Align::Center);
+    tile.set_halign(Align::Start);
+
+    let initial = name
+        .trim()
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "A".to_string());
+
+    let lbl = Label::new(Some(&initial));
+    lbl.add_css_class("monogram-letter");
+    lbl.set_size_request(52, 52);
+    lbl.set_halign(Align::Center);
+    lbl.set_valign(Align::Center);
+    tile.append(&lbl);
+    tile
+}
+
+fn wrap_image_tile(img: Image) -> GtkBox {
+    let tile = GtkBox::new(Orientation::Horizontal, 0);
+    tile.add_css_class("icon-tile");
+    tile.set_size_request(52, 52);
+    tile.set_hexpand(false);
+    tile.set_vexpand(false);
+    tile.set_valign(Align::Center);
+    tile.set_halign(Align::Start);
+    img.set_pixel_size(44);
+    img.set_size_request(44, 44);
+    img.set_halign(Align::Center);
+    img.set_valign(Align::Center);
+    tile.append(&img);
+    tile
+}
+
+pub fn build_file_or_monogram_tile(icon_path: &str, name: &str, accent_hex: &str) -> GtkBox {
+    if !icon_path.is_empty() && Path::new(icon_path).is_file() {
+        return wrap_image_tile(Image::from_file(icon_path));
+    }
+    build_monogram_tile(name, accent_hex)
+}
+
+pub fn build_app_icon_tile(app_id: &str, name: &str, accent_hex: &str) -> GtkBox {
+    if let Some(display) = gtk4::gdk::Display::default() {
+        let theme = IconTheme::for_display(&display);
+        if theme.has_icon(app_id) {
+            return wrap_image_tile(Image::from_icon_name(app_id));
+        }
+    }
+    build_monogram_tile(name, accent_hex)
+}
+
+pub fn build_catalog_icon_tile(entry: &CatalogEntry, controller: &HubController) -> GtkBox {
     match entry.kind {
-        AppKind::Flatpak { app_id, .. } => controller.icon_for_app_id(app_id, entry.fallback_icon),
+        AppKind::Flatpak { app_id, .. } => {
+            build_app_icon_tile(app_id, entry.name, entry.accent_hex)
+        }
         AppKind::CuratedWebApp { slug, .. } => {
             if let Some(webapp) = controller.webapps().into_iter().find(|w| w.slug == slug) {
                 if !webapp.icon_path.is_empty() && Path::new(&webapp.icon_path).is_file() {
-                    return Image::from_file(&webapp.icon_path);
+                    return wrap_image_tile(Image::from_file(&webapp.icon_path));
                 }
             }
-            Image::from_icon_name(entry.fallback_icon)
+            build_monogram_tile(entry.name, entry.accent_hex)
         }
     }
 }

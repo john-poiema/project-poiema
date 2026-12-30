@@ -2,13 +2,12 @@
 //! Pin to Bar, safe Remove confirmation, and one-click App Updates.
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Image, Label, Orientation, ScrolledWindow};
-use std::path::Path;
+use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow};
 use std::rc::Rc;
 
 use crate::catalog::{AppKind, CATALOG};
 use crate::flatpak::InstallScope;
-use crate::ui::{clear_box, HubController};
+use crate::ui::{build_app_icon_tile, build_file_or_monogram_tile, clear_box, HubController};
 
 pub struct MyAppsWidgets {
     pub root: GtkBox,
@@ -129,16 +128,7 @@ pub fn render_my_apps(widgets: &MyAppsWidgets, controller: &Rc<HubController>) {
             let card = GtkBox::new(Orientation::Horizontal, 14);
             card.add_css_class("app-card");
 
-            let icon_tile = GtkBox::new(Orientation::Horizontal, 0);
-            icon_tile.add_css_class("icon-tile");
-            icon_tile.set_valign(Align::Center);
-            let icon = if !app.icon_path.is_empty() && Path::new(&app.icon_path).is_file() {
-                Image::from_file(&app.icon_path)
-            } else {
-                Image::from_icon_name("web-browser-symbolic")
-            };
-            icon.set_pixel_size(36);
-            icon_tile.append(&icon);
+            let icon_tile = build_file_or_monogram_tile(&app.icon_path, &app.name, "#1565C0");
             card.append(&icon_tile);
 
             let text_col = GtkBox::new(Orientation::Vertical, 3);
@@ -233,17 +223,8 @@ pub fn render_my_apps(widgets: &MyAppsWidgets, controller: &Rc<HubController>) {
             let card = GtkBox::new(Orientation::Horizontal, 14);
             card.add_css_class("app-card");
 
-            let icon_tile = GtkBox::new(Orientation::Horizontal, 0);
-            icon_tile.add_css_class("icon-tile");
-            icon_tile.set_valign(Align::Center);
-            let icon = controller.icon_for_app_id(
-                &fp.app_id,
-                catalog_match
-                    .map(|c| c.fallback_icon)
-                    .unwrap_or("application-x-executable-symbolic"),
-            );
-            icon.set_pixel_size(36);
-            icon_tile.append(&icon);
+            let accent = catalog_match.map(|c| c.accent_hex).unwrap_or("#1565C0");
+            let icon_tile = build_app_icon_tile(&fp.app_id, &display_name, accent);
             card.append(&icon_tile);
 
             let text_col = GtkBox::new(Orientation::Vertical, 3);

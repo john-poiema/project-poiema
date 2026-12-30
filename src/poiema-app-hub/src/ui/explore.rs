@@ -2,11 +2,11 @@
 //! one-click installation for curated Flatpaks and WebApps.
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Image, Label, Orientation, ScrolledWindow, SearchEntry};
+use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, SearchEntry};
 use std::rc::Rc;
 
 use crate::catalog::{filter_catalog, AppKind, CatalogEntry, Category};
-use crate::ui::{clear_box, icon_widget_for_catalog, HubController};
+use crate::ui::{build_catalog_icon_tile, clear_box, HubController};
 
 pub struct ExploreWidgets {
     pub root: GtkBox,
@@ -154,14 +154,8 @@ fn build_catalog_card(entry: &'static CatalogEntry, controller: &Rc<HubControlle
     let card = GtkBox::new(Orientation::Horizontal, 14);
     card.add_css_class("app-card");
 
-    // Icon tile
-    let icon_tile = GtkBox::new(Orientation::Horizontal, 0);
-    icon_tile.add_css_class("icon-tile");
-    icon_tile.set_valign(Align::Center);
-    icon_tile.set_halign(Align::Center);
-    let icon: Image = icon_widget_for_catalog(entry, controller);
-    icon.set_pixel_size(36);
-    icon_tile.append(&icon);
+    // Icon tile (real installed icon or crisp colored brand tile)
+    let icon_tile = build_catalog_icon_tile(entry, controller);
     card.append(&icon_tile);
 
     // Text column
