@@ -274,7 +274,9 @@ systemctl enable cosmic-greeter.service || systemctl enable greetd.service
 for unit in \
   rpm-ostreed-automatic.timer \
   rpm-ostree-countme.service \
-  bootc-fetch-apply-updates.timer; do
+  bootc-fetch-apply-updates.timer \
+  greenboot-healthcheck.service \
+  greenboot-set-rollback-trigger.service; do
   if systemctl list-unit-files "${unit}" >/dev/null 2>&1; then
     systemctl disable "${unit}" || true
   fi

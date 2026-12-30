@@ -28,13 +28,13 @@ assemble_inside_container() {
     /work/iso-root/LiveOS
   cd /work
 
-  # Compress live rootfs with zstd level 19; `-e` MUST be last so mksquashfs
-  # honors `-comp zstd` rather than swallowing flags as exclude names.
+  # Compress live rootfs with zstd level 15 (fast CI builds, near-optimal ratio);
+  # `-e` MUST be last so mksquashfs honors `-comp zstd` rather than swallowing flags.
   mksquashfs /rootfs /work/iso-root/LiveOS/squashfs.img \
     -all-root \
     -noappend \
     -comp zstd \
-    -Xcompression-level 19 \
+    -Xcompression-level 15 \
     -e sysroot ostree
 
   local iso_config_file="/rootfs/usr/lib/bootc-image-builder/iso.yaml"

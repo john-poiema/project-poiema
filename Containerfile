@@ -142,4 +142,17 @@ RUN /tmp/rebrand.sh && rm -f /tmp/rebrand.sh
 # Install Deja Dup for the Welcome app's "Protect your files" step
 RUN dnf install -y deja-dup && dnf clean all
 
+# Automatic update rollback protection (Greenboot Rust engine + offline-safe desktop greeter check)
+RUN dnf install -y greenboot && dnf clean all
+COPY files/etc/greenboot/greenboot.conf /etc/greenboot/greenboot.conf
+COPY files/usr/lib/systemd/system/greenboot-healthcheck.service.d/10-poiema-desktop.conf /usr/lib/systemd/system/greenboot-healthcheck.service.d/10-poiema-desktop.conf
+COPY files/usr/lib/greenboot/check/required.d/10-poiema-greeter.sh /usr/lib/greenboot/check/required.d/10-poiema-greeter.sh
+COPY files/usr/lib/greenboot/red.d/10-poiema-record-rollback.sh /usr/lib/greenboot/red.d/10-poiema-record-rollback.sh
+COPY files/usr/bin/poiema-rollback-notify /usr/bin/poiema-rollback-notify
+RUN chmod 0755 \
+      /usr/lib/greenboot/check/required.d/10-poiema-greeter.sh \
+      /usr/lib/greenboot/red.d/10-poiema-record-rollback.sh \
+      /usr/bin/poiema-rollback-notify && \
+    systemctl enable greenboot-healthcheck.service
+
 RUN bootc container lint
