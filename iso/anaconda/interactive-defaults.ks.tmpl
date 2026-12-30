@@ -39,11 +39,6 @@ fi
 
 %include /tmp/poiema-part-include.ks
 
-# Ensure clean EFI directory before bootloader installation (matches efi_dir = fedora)
-%pre-install --erroronfail --log=/tmp/poiema-pre-install.log
-rm -rf /mnt/sysroot/boot/efi/EFI/fedora
-%end
-
 # Install the clean Project Poiema bootc container image (no liveuser or live ISO bloat)
 ostreecontainer --url=__IMAGE_REF__:__IMAGE_TAG__ --transport=__INSTALL_TRANSPORT__ --no-signature-verification
 

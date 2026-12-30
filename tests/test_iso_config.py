@@ -110,6 +110,11 @@ class TestPoiemaInstallableIso(unittest.TestCase):
                 f"Kickstart must not use explicit partitioning directive: {stripped}",
             )
 
+        self.assertNotIn(
+            "EFI/fedora",
+            ks_text,
+            "Kickstart must not delete /boot/efi/EFI/fedora (would damage existing Fedora dual-boot installs)",
+        )
         self.assertIn(
             "ostreecontainer --url=__IMAGE_REF__:__IMAGE_TAG__ --transport=__INSTALL_TRANSPORT__",
             ks_text,
