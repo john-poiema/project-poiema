@@ -6,6 +6,7 @@ COPY system_files /system_files
 # Build Poiema App Hub (native Rust + GTK4 binary, compiled cleanly in its own stage)
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45 AS app-hub-builder
 RUN dnf install -y rust cargo gtk4-devel gcc pkgconf-pkg-config && dnf clean all
+ENV CARGO_HOME=/tmp/cargo HOME=/tmp
 WORKDIR /src/poiema-app-hub
 COPY src/poiema-app-hub/Cargo.toml src/poiema-app-hub/Cargo.lock ./
 COPY src/poiema-app-hub/src ./src
