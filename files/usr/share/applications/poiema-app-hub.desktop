@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Poiema App Hub
+GenericName=Get Apps
+Comment=Install everyday apps and turn websites into desktop apps in plain English
+Exec=/usr/bin/poiema-app-hub
+Icon=poiema-app-hub
+Terminal=false
+Categories=System;Utility;
+Keywords=store;software;apps;install;webapp;website;flathub;
+StartupNotify=true
+StartupWMClass=org.projectpoiema.AppHub

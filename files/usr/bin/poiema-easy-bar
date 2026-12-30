@@ -28,7 +28,8 @@ FRIENDLY_NAMES = {
     "com.system76.CosmicFiles": "Files",
     "com.system76.CosmicSettings": "Settings",
     "poiema-home": "Home",
-    "com.system76.CosmicStore": "Get Apps",
+    "poiema-app-hub": "Get Apps",
+    "com.system76.CosmicStore": "All Apps",
     "com.system76.CosmicTerm": "Terminal",
     "poiema-layout-picker": "Look",
 }

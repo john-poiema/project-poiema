@@ -196,8 +196,8 @@ class PoiemaWelcomeApp(Gtk.Application):
                 "4",
                 "Get your everyday apps",
                 "Install browsers, email, video calls, documents, and WebApps.",
-                "Open App Store",
-                ["cosmic-store"],
+                "Open App Hub",
+                ["poiema-app-hub"],
             ),
         ]
 

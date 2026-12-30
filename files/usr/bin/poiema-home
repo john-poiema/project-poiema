@@ -107,7 +107,7 @@ class PoiemaHomeWindow(Gtk.ApplicationWindow):
         self.cards = []
         items = [
             ("My Computer", "Adjust display, desktop layout, Wi-Fi, sound, and printers.", "Open Settings", self.open_computer),
-            ("My Apps", "Install browsers, email, video calls, and everyday WebApps.", "Get Apps", lambda: launch(["cosmic-store"])),
+            ("My Apps", "Install browsers, email, video calls, and everyday WebApps.", "Get Apps", self.open_apps),
             ("My Accounts", "Connect Google, Microsoft / Outlook, or Nextcloud for calendar and files.", "Manage Accounts", lambda: launch(["gnome-online-accounts-gtk"])),
             ("My Files", "Browse your documents, photos, and connected cloud folders.", "Open Files", lambda: launch(["xdg-open", os.path.expanduser("~")])),
             ("Get Remote Help", "Start a guided screen-sharing session with a trusted family member.", "Get Help", self.open_remote_help),
@@ -173,20 +173,32 @@ class PoiemaHomeWindow(Gtk.ApplicationWindow):
         else:
             launch(["poiema-layout-picker"])
 
+    def open_apps(self):
+        if shutil.which("poiema-app-hub"):
+            launch(["poiema-app-hub"])
+        else:
+            launch(["cosmic-store"])
+
     def open_remote_help(self):
         if shutil.which("rustdesk"):
             launch(["rustdesk"])
+        elif shutil.which("flatpak") and subprocess.run(
+            ["flatpak", "info", "com.rustdesk.RustDesk"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ).returncode == 0:
+            launch(["flatpak", "run", "com.rustdesk.RustDesk"])
         else:
             dialog = Gtk.AlertDialog()
             dialog.set_message("Remote Help")
-            dialog.set_detail("Install a remote support app (like RustDesk) from Get Apps to share your screen with family.")
+            dialog.set_detail("Install RustDesk from Get Apps (Poiema App Hub) to share your screen with family.")
             dialog.show(self)
 
     def open_backups(self):
         if shutil.which("deja-dup"):
             launch(["deja-dup"])
         else:
-            launch(["cosmic-store"])
+            self.open_apps()
 
 class PoiemaHomeApp(Gtk.Application):
     def __init__(self):

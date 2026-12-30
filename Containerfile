@@ -3,6 +3,14 @@ FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
 
+# Build Poiema App Hub (native Rust + GTK4 binary, compiled cleanly in its own stage)
+FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45 AS app-hub-builder
+RUN dnf install -y rust cargo gtk4-devel gcc pkgconf-pkg-config && dnf clean all
+WORKDIR /src/poiema-app-hub
+COPY src/poiema-app-hub/Cargo.toml src/poiema-app-hub/Cargo.lock ./
+COPY src/poiema-app-hub/src ./src
+RUN cargo build --release --locked
+
 # Base Image
 FROM quay.io/fedora-ostree-desktops/cosmic-atomic:45
 
@@ -71,6 +79,12 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
 COPY files/usr/bin/poiema-home /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 RUN chmod +x /usr/bin/poiema-home
+
+# Project Poiema App Hub (native Rust + GTK4 binary)
+COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-app-hub
+COPY files/usr/share/applications/poiema-app-hub.desktop /usr/share/applications/poiema-app-hub.desktop
+RUN chmod 0755 /usr/bin/poiema-app-hub && \
+    update-desktop-database /usr/share/applications || true
 COPY files/usr/lib/bootc-image-builder/iso.yaml /usr/lib/bootc-image-builder/iso.yaml
 RUN dnf install -y shim-x64 grub2-efi-x64 grub2-efi-x64-cdboot dracut-live && \
     mkdir -p /boot/efi/EFI/fedora /boot/efi/EFI/BOOT && \
