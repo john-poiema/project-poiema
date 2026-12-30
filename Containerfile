@@ -22,6 +22,12 @@ RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=tmpfs,dst=/tmp \
     /ctx/build.sh
 
+# Install Cosign public key and enforce signature verification for Project Poiema updates
+COPY cosign.pub /usr/lib/pki/containers/project-poiema.pub
+RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
+    chmod 0644 /usr/lib/pki/containers/project-poiema.pub && \
+    /ctx/install-signing-policy.sh
+
 # Install Project Poiema Plymouth boot splash and default kargs
 COPY files/usr/share/plymouth/themes/poiema /usr/share/plymouth/themes/poiema
 COPY files/usr/lib/bootc/kargs.d/10-poiema-plymouth.toml /usr/lib/bootc/kargs.d/10-poiema-plymouth.toml

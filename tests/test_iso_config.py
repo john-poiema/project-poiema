@@ -119,7 +119,7 @@ class TestPoiemaInstallableIso(unittest.TestCase):
 
         bootc_ks = BOOTC_SWITCH_KS.read_text(encoding="utf-8")
         self.assertIn(
-            "bootc switch --mutate-in-place --transport registry __IMAGE_REF__:__IMAGE_TAG__",
+            "bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry __IMAGE_REF__:__IMAGE_TAG__",
             bootc_ks,
         )
         self.assertIn("%post --erroronfail", bootc_ks)
