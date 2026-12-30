@@ -162,3 +162,13 @@ jobs:
           # use old bundle format, so we can use newer cosign 3.X.X instead of 2.X.X
           cosign sign -y --new-bundle-format=false --use-signing-config=false --key env://COSIGN_PRIVATE_KEY ${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}
 
+      - name: Verify signed container image
+        id: verify-image
+        if: github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        env:
+          DIGEST: ${{ steps.push-image.outputs.digest }}
+        run: |
+          # Guarantee that the committed cosign.pub matches SIGNING_SECRET so
+          # installed systems enforcing /etc/containers/policy.json never lock out updates.
+          cosign verify --key cosign.pub "${IMAGE_REGISTRY}/${IMAGE_NAME}@${DIGEST}"
+

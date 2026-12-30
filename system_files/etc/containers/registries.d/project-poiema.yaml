@@ -1,0 +1,3 @@
+docker:
+  ghcr.io/john-poiema/project-poiema:
+    use-sigstore-attachments: true
