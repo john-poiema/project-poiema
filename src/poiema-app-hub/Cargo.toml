@@ -1,0 +1,18 @@
+[package]
+name = "poiema-app-hub"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Plain-English software store and Website-to-WebApp creator for Project Poiema"
+
+[dependencies]
+gtk4 = { version = "0.9", features = ["v4_10"] }
+async-channel = "2.3"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

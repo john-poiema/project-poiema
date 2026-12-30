@@ -1,7 +1,7 @@
 [
     "poiema-home",
     "com.system76.CosmicFiles",
-    "com.system76.CosmicStore",
+    "poiema-app-hub",
     "com.system76.CosmicSettings",
     "com.google.Chrome",
 ]
