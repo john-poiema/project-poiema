@@ -1,0 +1,1480 @@
+#!/usr/bin/env python3
+"""
+poiema-contrast — Project Poiema Contrast-Aware Theme Engine.
+
+Samples the active desktop wallpaper's WCAG 2.1 relative luminance in the band
+behind the taskbar/panel and automatically selects readable foreground tokens
+(Charcoal #1F242B vs. Crisp White #F8FAFC), matching monochrome symbolic icons,
+and an optional translucent scrim guardrail when readability drops below WCAG
+targets (AAA 7.0:1 for Easy Read / High-Contrast, AA 4.5:1 elsewhere).
+
+Design constraints:
+- Zero idle overhead: triggered on login, wallpaper change, or preset switch.
+- Hardware-friendly: < 150 ms cold execution with tiny memory footprint.
+- No silent failures: logs warnings to journald/stderr and falls back safely.
+- Desktop-agnostic core: decoupled luminance math with adapters for COSMIC
+  (Easy Read GTK4 layer-shell bar & native RON presets) and GNOME Shell
+  (AlmaLinux 10 Atomic companion CSS / dconf).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+
+# ---------------------------------------------------------------------------
+# Color & WCAG 2.1 constants
+# ---------------------------------------------------------------------------
+
+CRISP_WHITE_HEX = "#F8FAFC"
+CRISP_WHITE_RGB = (248, 250, 252)
+CRISP_WHITE_MUTED_HEX = "#CBD5E1"
+
+CHARCOAL_HEX = "#1F242B"
+CHARCOAL_RGB = (31, 36, 43)
+CHARCOAL_MUTED_HEX = "#3E4756"
+
+# Scrim base colors & starting opacities (Specification Section 3.3)
+DARK_SCRIM_RGB = (15, 23, 42)      # rgba(15, 23, 42, 0.55+)
+DARK_SCRIM_BASE_ALPHA = 0.55
+LIGHT_SCRIM_RGB = (248, 250, 252)  # rgba(248, 250, 252, 0.65+)
+LIGHT_SCRIM_BASE_ALPHA = 0.65
+SCRIM_MAX_ALPHA = 0.92
+SCRIM_STEP = 0.05
+
+# Hysteresis band (Specification Section 3.3)
+DARK_LUMINANCE_THRESHOLD = 0.18
+LIGHT_LUMINANCE_THRESHOLD = 0.24
+
+# Minimum contrast targets
+WCAG_AA_CR = 4.5
+WCAG_AAA_CR = 7.0
+
+# Downscale target dimensions (Specification Section 3.1)
+STRIP_LONG_DIM = 64
+STRIP_SHORT_DIM = 16
+TRIM_FRACTION = 0.10
+
+# Precomputed 256-entry sRGB -> linear luminance LUT (IEC 61966-2-1)
+_SRGB_TO_LINEAR_LUT: tuple[float, ...] = tuple(
+    (i / 255.0) / 12.92
+    if (i / 255.0) <= 0.04045
+    else (((i / 255.0) + 0.055) / 1.055) ** 2.4
+    for i in range(256)
+)
+
+
+class PresetProfile:
+    """Declared panel geometry, fallback polarity, and WCAG target per preset."""
+
+    __slots__ = ("name", "edge", "band_pct", "fallback_mode", "target_cr")
+
+    def __init__(
+        self, name: str, edge: str, band_pct: float, fallback_mode: str, target_cr: float
+    ) -> None:
+        self.name = name
+        self.edge = edge
+        self.band_pct = band_pct
+        self.fallback_mode = fallback_mode
+        self.target_cr = target_cr
+
+
+PRESET_PROFILES: dict[str, PresetProfile] = {
+    "easy-read": PresetProfile("easy-read", "bottom", 0.08, "light-bg", WCAG_AAA_CR),
+    "breeze":    PresetProfile("breeze",    "bottom", 0.08, "light-bg", WCAG_AA_CR),
+    "horizon":   PresetProfile("horizon",   "bottom", 0.08, "light-bg", WCAG_AA_CR),
+    "ember":     PresetProfile("ember",     "left",   0.06, "dark-bg",  WCAG_AA_CR),
+    "gnome":     PresetProfile("gnome",     "top",    0.06, "light-bg", WCAG_AA_CR),
+}
+
+
+class ContrastDecision:
+    __slots__ = (
+        "mode",
+        "fg_hex",
+        "fg_muted_hex",
+        "icon_variant",
+        "bg_luminance",
+        "band_p10",
+        "band_p90",
+        "contrast_ratio",
+        "worst_raw_cr",
+        "effective_cr",
+        "effective_worst_cr",
+        "target_cr",
+        "scrim_required",
+        "scrim_rgba",
+        "scrim_alpha",
+        "panel_bg_rgba",
+        "preset",
+        "desktop",
+        "edge",
+        "band_pct",
+        "wallpaper_path",
+        "wallpaper_hash",
+        "used_fallback",
+        "fallback_reason",
+        "hysteresis_held",
+        "high_contrast",
+    )
+
+    def __init__(self, **kwargs: object) -> None:
+        for slot in self.__slots__:
+            setattr(self, slot, kwargs.get(slot))
+
+    def to_dict(self) -> dict[str, object]:
+        return {slot: getattr(self, slot) for slot in self.__slots__}
+
+
+# ---------------------------------------------------------------------------
+# Logging (journald / syslog + stderr; never silent)
+# ---------------------------------------------------------------------------
+
+def log_warning(message: str) -> None:
+    """Emit a warning to journald/syslog and stderr."""
+    sys.stderr.write(f"poiema-contrast: WARNING: {message}\n")
+    try:
+        import syslog
+
+        syslog.openlog(ident="poiema-contrast", facility=syslog.LOG_USER)
+        syslog.syslog(syslog.LOG_WARNING, message)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Pure WCAG 2.1 math (desktop-agnostic core)
+# ---------------------------------------------------------------------------
+
+def relative_luminance_rgb(r: int, g: int, b: int) -> float:
+    """Compute WCAG 2.1 relative luminance for 8-bit sRGB channels."""
+    return (
+        0.2126 * _SRGB_TO_LINEAR_LUT[r]
+        + 0.7152 * _SRGB_TO_LINEAR_LUT[g]
+        + 0.0722 * _SRGB_TO_LINEAR_LUT[b]
+    )
+
+
+CRISP_WHITE_LUM = relative_luminance_rgb(*CRISP_WHITE_RGB)
+CHARCOAL_LUM = relative_luminance_rgb(*CHARCOAL_RGB)
+
+
+def contrast_ratio(l1: float, l2: float) -> float:
+    """WCAG 2.1 contrast ratio between two relative luminances."""
+    hi = l1 if l1 >= l2 else l2
+    lo = l2 if l1 >= l2 else l1
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def linear_to_srgb_byte(lin: float) -> int:
+    """Convert linear channel in [0, 1] back to 8-bit sRGB."""
+    lin = max(0.0, min(1.0, lin))
+    if lin <= 0.0031308:
+        srgb = lin * 12.92
+    else:
+        srgb = 1.055 * (lin ** (1.0 / 2.4)) - 0.055
+    return max(0, min(255, int(round(srgb * 255.0))))
+
+
+def composite_luminance_over_bg(
+    bg_lum: float, scrim_rgb: tuple[int, int, int], alpha: float
+) -> float:
+    """
+    Compute resulting relative luminance after alpha-compositing an sRGB scrim
+    over a background of luminance bg_lum (matching GTK/CSS/Cairo sRGB blending).
+    """
+    if alpha <= 0.0:
+        return bg_lum
+    if alpha >= 1.0:
+        return relative_luminance_rgb(*scrim_rgb)
+
+    bg_byte = linear_to_srgb_byte(bg_lum)
+    inv = 1.0 - alpha
+    out_r = max(0, min(255, int(round(scrim_rgb[0] * alpha + bg_byte * inv))))
+    out_g = max(0, min(255, int(round(scrim_rgb[1] * alpha + bg_byte * inv))))
+    out_b = max(0, min(255, int(round(scrim_rgb[2] * alpha + bg_byte * inv))))
+    return relative_luminance_rgb(out_r, out_g, out_b)
+
+
+def compute_band_luminance_from_rgb_bytes(rgb_bytes: bytes) -> tuple[float, float, float]:
+    """
+    Given packed RGB bytes of the downscaled taskbar strip, compute:
+      (trimmed_mean_L, p10_L, p90_L)
+    using a 10% two-sided trimmed mean (Section 3.2).
+    """
+    n_pixels = len(rgb_bytes) // 3
+    if n_pixels == 0:
+        raise ValueError("Empty pixel buffer")
+
+    lut = _SRGB_TO_LINEAR_LUT
+    lums = [
+        0.2126 * lut[rgb_bytes[i]]
+        + 0.7152 * lut[rgb_bytes[i + 1]]
+        + 0.0722 * lut[rgb_bytes[i + 2]]
+        for i in range(0, n_pixels * 3, 3)
+    ]
+    lums.sort()
+    trim = int(n_pixels * TRIM_FRACTION)
+    if n_pixels - 2 * trim <= 0:
+        trim = 0
+    core = lums[trim : n_pixels - trim]
+    trimmed_mean = sum(core) / len(core)
+    return trimmed_mean, core[0], core[-1]
+
+
+def evaluate_contrast(
+    bg_luminance: float,
+    band_p10: float,
+    band_p90: float,
+    *,
+    prev_mode: str | None,
+    preset: str,
+    desktop: str,
+    edge: str,
+    band_pct: float,
+    target_cr: float,
+    wallpaper_path: str,
+    wallpaper_hash: str,
+    high_contrast: bool = False,
+) -> ContrastDecision:
+    """
+    Apply WCAG 2.1 contrast rules, hysteresis [0.18, 0.24], and scrim guardrail.
+    """
+    hysteresis_held = False
+    if bg_luminance < DARK_LUMINANCE_THRESHOLD:
+        mode = "dark-bg"
+    elif bg_luminance > LIGHT_LUMINANCE_THRESHOLD:
+        mode = "light-bg"
+    else:
+        if prev_mode in ("dark-bg", "light-bg"):
+            mode = prev_mode
+            hysteresis_held = True
+        else:
+            cr_w = contrast_ratio(CRISP_WHITE_LUM, bg_luminance)
+            cr_c = contrast_ratio(CHARCOAL_LUM, bg_luminance)
+            mode = "dark-bg" if cr_w >= cr_c else "light-bg"
+
+    if mode == "dark-bg":
+        fg_hex = CRISP_WHITE_HEX
+        fg_muted_hex = CRISP_WHITE_MUTED_HEX
+        fg_lum = CRISP_WHITE_LUM
+        icon_variant = "white"
+        scrim_rgb = DARK_SCRIM_RGB
+        base_alpha = DARK_SCRIM_BASE_ALPHA
+        adverse_lum = band_p90
+    else:
+        fg_hex = CHARCOAL_HEX
+        fg_muted_hex = CHARCOAL_MUTED_HEX
+        fg_lum = CHARCOAL_LUM
+        icon_variant = "charcoal"
+        scrim_rgb = LIGHT_SCRIM_RGB
+        base_alpha = LIGHT_SCRIM_BASE_ALPHA
+        adverse_lum = band_p10
+
+    raw_cr = contrast_ratio(fg_lum, bg_luminance)
+    worst_raw_cr = contrast_ratio(fg_lum, adverse_lum)
+
+    # Trigger scrim guardrail if trimmed-mean contrast falls below target_cr
+    # (7.0 for Easy Read / High-Contrast, 4.5 for AA presets) OR if busy/split
+    # regions within the taskbar strip drop below WCAG AA 4.5:1.
+    worst_floor = target_cr if high_contrast else WCAG_AA_CR
+    scrim_required = (raw_cr < target_cr) or (worst_raw_cr < worst_floor)
+
+    if scrim_required:
+        alpha = base_alpha
+        eff_lum = composite_luminance_over_bg(bg_luminance, scrim_rgb, alpha)
+        eff_worst_lum = composite_luminance_over_bg(adverse_lum, scrim_rgb, alpha)
+        eff_cr = contrast_ratio(fg_lum, eff_lum)
+        eff_worst_cr = contrast_ratio(fg_lum, eff_worst_lum)
+
+        while (eff_cr < target_cr or eff_worst_cr < worst_floor) and alpha < SCRIM_MAX_ALPHA:
+            alpha = round(min(SCRIM_MAX_ALPHA, alpha + SCRIM_STEP), 2)
+            eff_lum = composite_luminance_over_bg(bg_luminance, scrim_rgb, alpha)
+            eff_worst_lum = composite_luminance_over_bg(adverse_lum, scrim_rgb, alpha)
+            eff_cr = contrast_ratio(fg_lum, eff_lum)
+            eff_worst_cr = contrast_ratio(fg_lum, eff_worst_lum)
+
+        scrim_rgba = f"rgba({scrim_rgb[0]}, {scrim_rgb[1]}, {scrim_rgb[2]}, {alpha:.2f})"
+    else:
+        alpha = 0.0
+        eff_cr = raw_cr
+        eff_worst_cr = worst_raw_cr
+        scrim_rgba = f"rgba({scrim_rgb[0]}, {scrim_rgb[1]}, {scrim_rgb[2]}, 0.00)"
+
+    # Surface background for frosted bars (e.g., poiema-easy-bar)
+    if mode == "dark-bg":
+        bar_alpha = max(0.84, alpha) if scrim_required else 0.78
+        panel_bg_rgba = f"rgba(15, 23, 42, {bar_alpha:.2f})"
+    else:
+        bar_alpha = max(0.88, alpha) if scrim_required else 0.82
+        panel_bg_rgba = f"rgba(242, 246, 251, {bar_alpha:.2f})"
+
+    return ContrastDecision(
+        mode=mode,
+        fg_hex=fg_hex,
+        fg_muted_hex=fg_muted_hex,
+        icon_variant=icon_variant,
+        bg_luminance=round(bg_luminance, 4),
+        band_p10=round(band_p10, 4),
+        band_p90=round(band_p90, 4),
+        contrast_ratio=round(raw_cr, 2),
+        worst_raw_cr=round(worst_raw_cr, 2),
+        effective_cr=round(eff_cr, 2),
+        effective_worst_cr=round(eff_worst_cr, 2),
+        target_cr=round(target_cr, 1),
+        scrim_required=scrim_required,
+        scrim_rgba=scrim_rgba,
+        scrim_alpha=round(alpha, 2),
+        panel_bg_rgba=panel_bg_rgba,
+        preset=preset,
+        desktop=desktop,
+        edge=edge,
+        band_pct=band_pct,
+        wallpaper_path=wallpaper_path,
+        wallpaper_hash=wallpaper_hash,
+        used_fallback=False,
+        fallback_reason="",
+        hysteresis_held=hysteresis_held,
+        high_contrast=high_contrast,
+    )
+
+
+def make_fallback_decision(
+    *,
+    preset: str,
+    desktop: str,
+    edge: str,
+    band_pct: float,
+    target_cr: float,
+    fallback_mode: str,
+    wallpaper_path: str,
+    reason: str,
+    high_contrast: bool = False,
+) -> ContrastDecision:
+    """Build a guaranteed-readable fallback decision when image sampling fails."""
+    if fallback_mode == "dark-bg":
+        fg_hex = CRISP_WHITE_HEX
+        fg_muted_hex = CRISP_WHITE_MUTED_HEX
+        icon_variant = "white"
+        bg_lum = 0.05
+        scrim_rgb = DARK_SCRIM_RGB
+        alpha = 0.80 if target_cr >= WCAG_AAA_CR else 0.65
+        panel_bg_rgba = f"rgba(15, 23, 42, {max(0.88, alpha):.2f})"
+        fg_lum = CRISP_WHITE_LUM
+    else:
+        fg_hex = CHARCOAL_HEX
+        fg_muted_hex = CHARCOAL_MUTED_HEX
+        icon_variant = "charcoal"
+        bg_lum = 0.85
+        scrim_rgb = LIGHT_SCRIM_RGB
+        alpha = 0.85 if target_cr >= WCAG_AAA_CR else 0.70
+        panel_bg_rgba = f"rgba(242, 246, 251, {max(0.90, alpha):.2f})"
+        fg_lum = CHARCOAL_LUM
+
+    eff_lum = composite_luminance_over_bg(bg_lum, scrim_rgb, alpha)
+    eff_cr = contrast_ratio(fg_lum, eff_lum)
+    scrim_rgba = f"rgba({scrim_rgb[0]}, {scrim_rgb[1]}, {scrim_rgb[2]}, {alpha:.2f})"
+
+    return ContrastDecision(
+        mode=fallback_mode,
+        fg_hex=fg_hex,
+        fg_muted_hex=fg_muted_hex,
+        icon_variant=icon_variant,
+        bg_luminance=round(bg_lum, 4),
+        band_p10=round(bg_lum, 4),
+        band_p90=round(bg_lum, 4),
+        contrast_ratio=round(contrast_ratio(fg_lum, bg_lum), 2),
+        worst_raw_cr=round(contrast_ratio(fg_lum, bg_lum), 2),
+        effective_cr=round(eff_cr, 2),
+        effective_worst_cr=round(eff_cr, 2),
+        target_cr=round(target_cr, 1),
+        scrim_required=True,
+        scrim_rgba=scrim_rgba,
+        scrim_alpha=round(alpha, 2),
+        panel_bg_rgba=panel_bg_rgba,
+        preset=preset,
+        desktop=desktop,
+        edge=edge,
+        band_pct=band_pct,
+        wallpaper_path=wallpaper_path,
+        wallpaper_hash="fallback",
+        used_fallback=True,
+        fallback_reason=reason,
+        hysteresis_held=False,
+        high_contrast=high_contrast,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Fast image band cropping & downscaling (Pillow -> GdkPixbuf -> ImageMagick)
+# ---------------------------------------------------------------------------
+
+def _crop_box_for_edge(
+    width: int, height: int, edge: str, band_pct: float
+) -> tuple[int, int, int, int, int, int]:
+    """Return (x0, y0, x1, y1, out_w, out_h) for the target panel edge."""
+    pct = max(0.01, min(0.50, band_pct))
+    if edge == "top":
+        band_h = max(1, int(round(height * pct)))
+        return 0, 0, width, band_h, STRIP_LONG_DIM, STRIP_SHORT_DIM
+    if edge == "left":
+        band_w = max(1, int(round(width * pct)))
+        return 0, 0, band_w, height, STRIP_SHORT_DIM, STRIP_LONG_DIM
+    if edge == "right":
+        band_w = max(1, int(round(width * pct)))
+        return max(0, width - band_w), 0, width, height, STRIP_SHORT_DIM, STRIP_LONG_DIM
+    band_h = max(1, int(round(height * pct)))
+    return 0, max(0, height - band_h), width, height, STRIP_LONG_DIM, STRIP_SHORT_DIM
+
+
+def _fast_sample_jpeg_rgb(path: str, edge: str, band_pct: float) -> bytes | None:
+    """
+    Ultra-fast 1/8 DCT JPEG sampling via PIL._imaging directly, avoiding the
+    ~90 ms PIL.Image + plugin-scanner import overhead for standard JPEGs.
+    Returns None to fall back to full PIL.Image for non-JPEGs or unusual files.
+    """
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(2)
+            if head != b"\xff\xd8":
+                return None
+            data = head + fh.read()
+    except OSError:
+        return None
+
+    # Parse JPEG SOF0/SOF1/SOF2 marker for dimensions and component count
+    i = 2
+    n = len(data)
+    w = h = comps = 0
+    while i + 4 < n:
+        if data[i] != 0xFF:
+            return None
+        while i < n and data[i] == 0xFF:
+            i += 1
+        if i >= n:
+            return None
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9, 0x01) or (0xD0 <= marker <= 0xD7):
+            continue
+        if marker == 0xDA:  # Start of Scan without SOF
+            return None
+        if i + 2 > n:
+            return None
+        seglen = (data[i] << 8) | data[i + 1]
+        if seglen < 2 or i + seglen > n:
+            return None
+        if marker in (0xC0, 0xC1, 0xC2):
+            if seglen < 8:
+                return None
+            h = (data[i + 3] << 8) | data[i + 4]
+            w = (data[i + 5] << 8) | data[i + 6]
+            comps = data[i + 7]
+            break
+        i += seglen
+
+    if w <= 0 or h <= 0 or comps != 3:
+        return None
+
+    try:
+        from PIL import _imaging  # type: ignore
+    except ImportError:
+        return None
+
+    # Choose largest libjpeg DCT downscale factor keeping enough resolution for the strip
+    scale = 1
+    for candidate in (8, 4, 2):
+        if (w // candidate) >= 128 and (h // candidate) >= 128:
+            scale = candidate
+            break
+
+    sw = (w + scale - 1) // scale
+    sh = (h + scale - 1) // scale
+    try:
+        im = _imaging.new("RGB", (sw, sh))
+        dec = _imaging.jpeg_decoder("RGB", "RGB", "", scale, 1)
+        dec.setimage(im, (0, 0, sw, sh))
+        status, err = dec.decode(data)
+        if status != -1 or err != 0:
+            # Incomplete or unusual JPEG stream: fall back to full PIL.Image
+            return None
+        x0, y0, x1, y1, out_w, out_h = _crop_box_for_edge(sw, sh, edge, band_pct)
+        band = im.crop((x0, y0, x1, y1)).resize((out_w, out_h), 2)  # 2 == BILINEAR
+        enc = _imaging.raw_encoder("RGB", "RGB", 0, 1)
+        enc.setimage(band, (0, 0, out_w, out_h))
+        _n, _e, raw = enc.encode(out_w * out_h * 3)
+        if len(raw) == out_w * out_h * 3:
+            return raw
+    except Exception:
+        return None
+    return None
+
+
+def sample_wallpaper_rgb(path: str, edge: str, band_pct: float) -> bytes:
+    """
+    Decode wallpaper, crop only the taskbar band, and downscale to 64x16 (or 16x64).
+    Uses the direct PIL._imaging JPEG fast path when applicable, then Pillow,
+    then GdkPixbuf, then ImageMagick.
+    """
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Wallpaper not found: {path}")
+
+    # 0. Fast path for standard RGB/YCbCr JPEGs (~65 ms total cold start)
+    fast_raw = _fast_sample_jpeg_rgb(path, edge, band_pct)
+    if fast_raw is not None:
+        return fast_raw
+
+    # 1. Pillow (fast C libjpeg/libpng/libwebp decoder; draft() skips full 4K decode)
+    try:
+        from PIL import Image, UnidentifiedImageError  # type: ignore
+
+        ext = os.path.splitext(path)[1].lower()
+        fmt_hint = {
+            ".jpg": ["JPEG"],
+            ".jpeg": ["JPEG"],
+            ".png": ["PNG"],
+            ".webp": ["WEBP"],
+            ".bmp": ["BMP"],
+        }.get(ext)
+
+        try:
+            img_ctx = Image.open(path, formats=fmt_hint) if fmt_hint else Image.open(path)
+        except UnidentifiedImageError:
+            img_ctx = Image.open(path)
+
+        with img_ctx as img:
+            try:
+                img.draft("RGB", (256, 144))
+            except Exception:
+                pass
+            width, height = img.size
+            if width <= 0 or height <= 0:
+                raise ValueError(f"Invalid image dimensions: {width}x{height}")
+            x0, y0, x1, y1, out_w, out_h = _crop_box_for_edge(width, height, edge, band_pct)
+            band = img.crop((x0, y0, x1, y1))
+            if band.mode != "RGB":
+                band = band.convert("RGB")
+            band = band.resize((out_w, out_h), Image.Resampling.BILINEAR)
+            return band.tobytes()
+    except ImportError:
+        pass
+
+    # 2. GdkPixbuf (always available on GTK/GNOME/AlmaLinux desktops)
+    try:
+        import gi  # type: ignore
+
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf  # type: ignore
+
+        pb = GdkPixbuf.Pixbuf.new_from_file(path)
+        width, height = pb.get_width(), pb.get_height()
+        x0, y0, x1, y1, out_w, out_h = _crop_box_for_edge(width, height, edge, band_pct)
+        sub = pb.new_subpixbuf(x0, y0, max(1, x1 - x0), max(1, y1 - y0))
+        scaled = sub.scale_simple(out_w, out_h, GdkPixbuf.InterpType.BILINEAR)
+        n_ch = scaled.get_n_channels()
+        rowstride = scaled.get_rowstride()
+        raw = scaled.get_pixels()
+        out = bytearray(out_w * out_h * 3)
+        dst = 0
+        for row in range(out_h):
+            base = row * rowstride
+            for col in range(out_w):
+                idx = base + col * n_ch
+                out[dst] = raw[idx]
+                out[dst + 1] = raw[idx + 1]
+                out[dst + 2] = raw[idx + 2]
+                dst += 3
+        return bytes(out)
+    except ImportError:
+        pass
+
+    # 3. ImageMagick fallback (magick / convert)
+    import shutil
+    import subprocess
+
+    magick_bin = shutil.which("magick") or shutil.which("convert")
+    if magick_bin:
+        pct_int = max(1, min(50, int(round(band_pct * 100))))
+        if edge == "top":
+            gravity, crop_spec, resize_spec = "North", f"100%x{pct_int}%+0+0", f"{STRIP_LONG_DIM}x{STRIP_SHORT_DIM}!"
+        elif edge == "left":
+            gravity, crop_spec, resize_spec = "West", f"{pct_int}%x100%+0+0", f"{STRIP_SHORT_DIM}x{STRIP_LONG_DIM}!"
+        elif edge == "right":
+            gravity, crop_spec, resize_spec = "East", f"{pct_int}%x100%+0+0", f"{STRIP_SHORT_DIM}x{STRIP_LONG_DIM}!"
+        else:
+            gravity, crop_spec, resize_spec = "South", f"100%x{pct_int}%+0+0", f"{STRIP_LONG_DIM}x{STRIP_SHORT_DIM}!"
+
+        proc = subprocess.run(
+            [
+                magick_bin,
+                path,
+                "-gravity", gravity,
+                "-crop", crop_spec,
+                "+repage",
+                "-resize", resize_spec,
+                "-depth", "8",
+                "RGB:-",
+            ],
+            capture_output=True,
+            check=True,
+        )
+        if proc.stdout:
+            return proc.stdout
+
+    raise RuntimeError("No image decoder available (install python3-pillow, GdkPixbuf, or ImageMagick)")
+
+
+# ---------------------------------------------------------------------------
+# Path helpers, cache, and state I/O
+# ---------------------------------------------------------------------------
+
+def config_home() -> str:
+    return os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+
+
+def cache_dir() -> str:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "poiema")
+
+
+def state_dir() -> str:
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "poiema")
+
+
+def cosmic_config_dir() -> str:
+    return os.path.join(config_home(), "cosmic")
+
+
+def _read_text(path: str) -> str:
+    with open(path, "r", encoding="utf-8") as fh:
+        return fh.read()
+
+
+def atomic_write_text(target: str, content: str) -> None:
+    parent = os.path.dirname(target)
+    os.makedirs(parent, exist_ok=True)
+    tmp_name = os.path.join(parent, f".{os.path.basename(target)}.{os.getpid()}.tmp")
+    try:
+        with open(tmp_name, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def read_env_file(path: str) -> dict[str, str]:
+    result: dict[str, str] = {}
+    if not os.path.isfile(path):
+        return result
+    try:
+        for raw_line in _read_text(path).splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            val = val.strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            result[key.strip()] = val
+    except OSError:
+        pass
+    return result
+
+
+def compute_wallpaper_hash(
+    wallpaper_path: str,
+    edge: str,
+    band_pct: float,
+    preset: str,
+    target_cr: float,
+    high_contrast: bool,
+) -> str:
+    """Fast metadata hash (path + mtime_ns + size + geometry) to skip unchanged runs."""
+    h = hashlib.sha256()
+    try:
+        st = os.stat(wallpaper_path)
+        meta = f"{os.path.realpath(wallpaper_path)}|{st.st_mtime_ns}|{st.st_size}"
+    except OSError:
+        meta = f"{wallpaper_path}|missing"
+    payload = f"{meta}|{edge}|{band_pct:.4f}|{preset}|{target_cr:.1f}|{int(high_contrast)}"
+    h.update(payload.encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+def format_env_file(decision: ContrastDecision) -> str:
+    """Format shell-sourceable ~/.cache/poiema/contrast.env (Section 4.1)."""
+    def q(val: str) -> str:
+        safe = val.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{safe}"'
+
+    lines = [
+        "# Generated by poiema-contrast — do not edit manually",
+        f"POIEMA_CONTRAST_MODE={decision.mode}",
+        f"POIEMA_FG_HEX={decision.fg_hex}",
+        f"POIEMA_FG_MUTED_HEX={decision.fg_muted_hex}",
+        f"POIEMA_ICON_VARIANT={decision.icon_variant}",
+        f"POIEMA_BG_LUMINANCE={decision.bg_luminance:.4f}",
+        f"POIEMA_BAND_P10={decision.band_p10:.4f}",
+        f"POIEMA_BAND_P90={decision.band_p90:.4f}",
+        f"POIEMA_CONTRAST_RATIO={decision.contrast_ratio:.2f}",
+        f"POIEMA_EFFECTIVE_CR={decision.effective_cr:.2f}",
+        f"POIEMA_TARGET_CR={decision.target_cr:.1f}",
+        f"POIEMA_SCRIM_REQUIRED={'true' if decision.scrim_required else 'false'}",
+        f"POIEMA_SCRIM_ALPHA={decision.scrim_alpha:.2f}",
+        f"POIEMA_SCRIM_RGBA={q(decision.scrim_rgba)}",
+        f"POIEMA_PANEL_BG_RGBA={q(decision.panel_bg_rgba)}",
+        f"POIEMA_PRESET={decision.preset}",
+        f"POIEMA_DESKTOP={decision.desktop}",
+        f"POIEMA_EDGE={decision.edge}",
+        f"POIEMA_HIGH_CONTRAST={'true' if decision.high_contrast else 'false'}",
+        f"POIEMA_USED_FALLBACK={'true' if decision.used_fallback else 'false'}",
+        f"POIEMA_WALLPAPER_PATH={q(decision.wallpaper_path)}",
+        f"POIEMA_WALLPAPER_HASH={decision.wallpaper_hash}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Desktop detection & wallpaper/preset resolution
+# ---------------------------------------------------------------------------
+
+def _which_fast(cmd: str) -> str | None:
+    for directory in os.environ.get("PATH", "").split(os.pathsep):
+        if not directory:
+            continue
+        candidate = os.path.join(directory, cmd)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def detect_desktop(explicit: str = "auto", explicit_preset: str | None = None) -> str:
+    if explicit in ("cosmic", "gnome"):
+        return explicit
+    if explicit_preset == "gnome":
+        return "gnome"
+    if explicit_preset in ("easy-read", "breeze", "horizon", "ember"):
+        return "cosmic"
+    xdg = (os.environ.get("XDG_CURRENT_DESKTOP") or os.environ.get("DESKTOP_SESSION") or "").lower()
+    if "cosmic" in xdg:
+        return "cosmic"
+    if "gnome" in xdg:
+        return "gnome"
+    if os.path.isdir(cosmic_config_dir()):
+        return "cosmic"
+    return "gnome" if _which_fast("gsettings") else "cosmic"
+
+
+def detect_preset(desktop: str, explicit: str | None = None) -> str:
+    if explicit and explicit in PRESET_PROFILES:
+        return explicit
+    if desktop == "gnome":
+        return "gnome"
+
+    if os.path.isfile(os.path.join(config_home(), "autostart", "poiema-easy-bar.desktop")):
+        return "easy-read"
+
+    ccfg = cosmic_config_dir()
+    is_dark_file = os.path.join(ccfg, "com.system76.CosmicTheme.Mode", "v1", "is_dark")
+    dock_anchor_file = os.path.join(ccfg, "com.system76.CosmicPanel.Dock", "v1", "anchor")
+    panel_anchor_file = os.path.join(ccfg, "com.system76.CosmicPanel.Panel", "v1", "anchor")
+    panel_expand_file = os.path.join(ccfg, "com.system76.CosmicPanel.Panel", "v1", "expand_to_edges")
+    entries_file = os.path.join(ccfg, "com.system76.CosmicPanel", "v1", "entries")
+
+    entries_text = _read_text(entries_file) if os.path.isfile(entries_file) else ""
+    has_dock = '"Dock"' in entries_text
+
+    if has_dock and os.path.isfile(dock_anchor_file):
+        dock_anchor = _read_text(dock_anchor_file).strip().lower()
+        if dock_anchor == "left":
+            return "ember"
+        if dock_anchor == "bottom":
+            return "horizon"
+
+    if os.path.isfile(panel_anchor_file):
+        panel_anchor = _read_text(panel_anchor_file).strip().lower()
+        if panel_anchor == "bottom":
+            return "breeze"
+        if panel_anchor == "top" and os.path.isfile(panel_expand_file):
+            if _read_text(panel_expand_file).strip().lower() == "false":
+                return "easy-read"
+
+    if os.path.isfile(is_dark_file) and _read_text(is_dark_file).strip().lower() == "true":
+        return "ember"
+
+    return "easy-read"
+
+
+def detect_fallback_polarity(desktop: str, preset: str) -> str:
+    profile = PRESET_PROFILES.get(preset, PRESET_PROFILES["easy-read"])
+    if desktop == "cosmic":
+        is_dark_file = os.path.join(cosmic_config_dir(), "com.system76.CosmicTheme.Mode", "v1", "is_dark")
+        if os.path.isfile(is_dark_file):
+            val = _read_text(is_dark_file).strip().lower()
+            if val == "true":
+                return "dark-bg"
+            if val == "false":
+                return "light-bg"
+    elif desktop == "gnome" and _which_fast("gsettings"):
+        import subprocess
+
+        try:
+            res = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                capture_output=True, text=True, timeout=2,
+            )
+            if "prefer-dark" in res.stdout:
+                return "dark-bg"
+        except Exception:
+            pass
+    return profile.fallback_mode
+
+
+def parse_cosmic_background_ron(text: str) -> str | None:
+    """Extract wallpaper path from COSMIC RON config (Path("..."))."""
+    for marker in ('source:', 'Path("'):
+        idx = text.find(marker)
+        if idx == -1:
+            continue
+        p_idx = text.find('Path(', idx)
+        if p_idx == -1:
+            continue
+        q1 = text.find('"', p_idx + 5)
+        if q1 == -1:
+            continue
+        q2 = text.find('"', q1 + 1)
+        if q2 != -1:
+            return text[q1 + 1 : q2]
+    return None
+
+
+def parse_gnome_uri(uri_raw: str) -> str | None:
+    """Decode gsettings picture-uri (e.g., 'file:///usr/share/...')."""
+    uri = uri_raw.strip().strip("'\"")
+    if not uri:
+        return None
+    if uri.startswith("file://"):
+        from urllib.parse import unquote, urlparse
+
+        return unquote(urlparse(uri).path)
+    return uri
+
+
+def resolve_wallpaper_path(desktop: str, explicit: str | None = None) -> str | None:
+    if explicit:
+        return os.path.expanduser(explicit)
+
+    if desktop == "cosmic":
+        bg_dir = os.path.join(cosmic_config_dir(), "com.system76.CosmicBackground", "v1")
+        candidates = [os.path.join(bg_dir, "all")]
+        if os.path.isdir(bg_dir):
+            for name in sorted(os.listdir(bg_dir)):
+                if name != "all" and not name.startswith("."):
+                    full = os.path.join(bg_dir, name)
+                    if os.path.isfile(full):
+                        candidates.append(full)
+        for cand in candidates:
+            if os.path.isfile(cand):
+                try:
+                    wp = parse_cosmic_background_ron(_read_text(cand))
+                    if wp:
+                        return os.path.expanduser(wp)
+                except OSError:
+                    continue
+
+    if desktop == "gnome" and _which_fast("gsettings"):
+        import subprocess
+
+        keys = ["picture-uri"]
+        try:
+            scheme = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"],
+                capture_output=True, text=True, timeout=2,
+            ).stdout
+            if "prefer-dark" in scheme:
+                keys = ["picture-uri-dark", "picture-uri"]
+        except Exception:
+            pass
+        for key in keys:
+            try:
+                res = subprocess.run(
+                    ["gsettings", "get", "org.gnome.desktop.background", key],
+                    capture_output=True, text=True, timeout=2,
+                )
+                if res.returncode == 0:
+                    wp = parse_gnome_uri(res.stdout)
+                    if wp:
+                        return os.path.expanduser(wp)
+            except Exception:
+                continue
+
+    return None
+
+
+def detect_high_contrast_preference(desktop: str, explicit_flag: bool) -> bool:
+    if explicit_flag:
+        return True
+    if os.environ.get("POIEMA_HIGH_CONTRAST", "").lower() in ("1", "true", "yes"):
+        return True
+    if desktop == "gnome" and _which_fast("gsettings"):
+        import subprocess
+
+        try:
+            res = subprocess.run(
+                ["gsettings", "get", "org.gnome.desktop.a11y.interface", "high-contrast"],
+                capture_output=True, text=True, timeout=2,
+            )
+            if "true" in res.stdout.lower():
+                return True
+        except Exception:
+            pass
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Desktop Surface Applicators (Easy Read GTK4, COSMIC Native, GNOME Shell)
+# ---------------------------------------------------------------------------
+
+def generate_easy_bar_css(decision: ContrastDecision) -> str:
+    """Generate GTK4 CSS token overlay for poiema-easy-bar (Section 4.2)."""
+    if decision.mode == "dark-bg":
+        btn_bg = "rgba(30, 41, 59, 0.90)"
+        btn_hover_bg = "rgba(51, 65, 85, 0.96)"
+        btn_border = "rgba(248, 250, 252, 0.20)"
+        info_hover_bg = "rgba(248, 250, 252, 0.14)"
+        divider_bg = "rgba(248, 250, 252, 0.26)"
+        power_icon = "#FCA5A5"
+        popover_bg = "#1E293B"
+        popover_border = "rgba(248, 250, 252, 0.18)"
+        accent = "#EAB308"
+    else:
+        btn_bg = "rgba(255, 255, 255, 0.92)"
+        btn_hover_bg = "#FFFFFF"
+        btn_border = "rgba(31, 36, 43, 0.14)"
+        info_hover_bg = "rgba(255, 255, 255, 0.72)"
+        divider_bg = "rgba(31, 36, 43, 0.20)"
+        power_icon = "#7C1D26"
+        popover_bg = "#FFFFFF"
+        popover_border = "rgba(31, 36, 43, 0.14)"
+        accent = "#D4AF37"
+
+    win_bg = decision.panel_bg_rgba
+
+    return f"""/* Generated by poiema-contrast ({decision.mode}, CR={decision.effective_cr:.2f}:1) */
+@define-color poiema_fg {decision.fg_hex};
+@define-color poiema_fg_muted {decision.fg_muted_hex};
+@define-color poiema_scrim {decision.scrim_rgba};
+@define-color poiema_bar_bg {win_bg};
+@define-color poiema_btn_bg {btn_bg};
+@define-color poiema_btn_hover_bg {btn_hover_bg};
+@define-color poiema_btn_border {btn_border};
+@define-color poiema_info_hover_bg {info_hover_bg};
+@define-color poiema_divider {divider_bg};
+@define-color poiema_power_icon {power_icon};
+@define-color poiema_popover_bg {popover_bg};
+@define-color poiema_popover_border {popover_border};
+@define-color poiema_accent {accent};
+
+window.poiema-easy-bar {{
+    background-color: @poiema_bar_bg;
+    color: @poiema_fg;
+    border-top: 2px solid @poiema_accent;
+}}
+window.poiema-easy-bar.contrast-scrim {{
+    background-image: linear-gradient(to bottom, @poiema_scrim, @poiema_scrim);
+}}
+.poiema-icon-charcoal {{
+    color: {CHARCOAL_HEX};
+}}
+.poiema-icon-white {{
+    color: {CRISP_WHITE_HEX};
+}}
+"""
+
+
+def generate_gnome_shell_css(decision: ContrastDecision) -> str:
+    """
+    Generate companion stylesheet for GNOME Shell on AlmaLinux 10 Atomic
+    (importable at top of gnome-shell.css — Section 4.2).
+    """
+    panel_class = "poiema-panel-dark" if decision.mode == "dark-bg" else "poiema-panel-light"
+    bg_rule = decision.scrim_rgba if decision.scrim_required else "transparent"
+    css_path = os.path.join(cache_dir(), "gnome-shell-contrast.css")
+    return f"""/* Generated by poiema-contrast for GNOME Shell (AlmaLinux 10 Atomic)
+ * Active polarity: {decision.mode} ({panel_class}) | Effective CR: {decision.effective_cr:.2f}:1
+ * Import at top of gnome-shell.css:
+ *   @import url("file://{css_path}");
+ */
+#panel,
+#panel.{panel_class} {{
+    color: {decision.fg_hex};
+    background-color: {bg_rule};
+}}
+
+#panel .panel-button,
+#panel .panel-button StIcon,
+#panel .system-status-icon {{
+    color: {decision.fg_hex};
+}}
+
+.poiema-panel-light,
+.poiema-icon-charcoal {{
+    color: {CHARCOAL_HEX};
+}}
+
+.poiema-panel-dark,
+.poiema-icon-white {{
+    color: {CRISP_WHITE_HEX};
+}}
+"""
+
+
+def save_undo_snapshot(cdir: str, sdir: str) -> None:
+    """Save current contrast state and modified COSMIC panel opacity for --undo."""
+    undo_dir = os.path.join(sdir, "contrast-undo")
+    os.makedirs(undo_dir, exist_ok=True)
+
+    for fname in ("contrast.env", "easy-bar-contrast.css", "gnome-shell-contrast.css"):
+        src = os.path.join(cdir, fname)
+        if os.path.isfile(src):
+            atomic_write_text(os.path.join(undo_dir, fname), _read_text(src))
+
+    ccfg = cosmic_config_dir()
+    op_lines: list[str] = []
+    for sub in ("com.system76.CosmicPanel.Panel", "com.system76.CosmicPanel.Dock"):
+        op_file = os.path.join(ccfg, sub, "v1", "opacity")
+        if os.path.isfile(op_file):
+            op_lines.append(f"{sub}={_read_text(op_file).strip()}")
+    atomic_write_text(
+        os.path.join(undo_dir, "cosmic-opacity.env"),
+        "\n".join(op_lines) + ("\n" if op_lines else ""),
+    )
+
+
+def apply_cosmic_panel_guardrail(decision: ContrastDecision) -> None:
+    """
+    For native COSMIC RON presets (Breeze, Ember, Horizon), leave window
+    interiors untouched and only gently raise panel/dock opacity if a
+    translucent panel over a busy/mid-tone wallpaper needs a scrim guardrail.
+    """
+    if decision.preset == "easy-read":
+        return
+
+    ccfg = cosmic_config_dir()
+    if not os.path.isdir(ccfg) or not decision.scrim_required:
+        return
+
+    min_opacity = max(0.92, decision.scrim_alpha)
+    for sub in ("com.system76.CosmicPanel.Panel", "com.system76.CosmicPanel.Dock"):
+        op_file = os.path.join(ccfg, sub, "v1", "opacity")
+        if not os.path.isfile(op_file):
+            continue
+        try:
+            current = float(_read_text(op_file).strip())
+        except (OSError, ValueError):
+            continue
+        if current < min_opacity:
+            atomic_write_text(op_file, f"{min_opacity:.2f}\n")
+
+
+def apply_decision(decision: ContrastDecision) -> None:
+    """Write state cache files and update target desktop surfaces."""
+    cdir = cache_dir()
+    sdir = state_dir()
+    os.makedirs(cdir, exist_ok=True)
+
+    save_undo_snapshot(cdir, sdir)
+
+    # Write desktop CSS overlays BEFORE contrast.env so watchers read fresh CSS atomically
+    atomic_write_text(os.path.join(cdir, "easy-bar-contrast.css"), generate_easy_bar_css(decision))
+    atomic_write_text(os.path.join(cdir, "gnome-shell-contrast.css"), generate_gnome_shell_css(decision))
+
+    if decision.desktop == "cosmic":
+        apply_cosmic_panel_guardrail(decision)
+
+    env_text = format_env_file(decision)
+    atomic_write_text(os.path.join(cdir, "contrast.state"), env_text)
+    atomic_write_text(os.path.join(cdir, "contrast.env"), env_text)
+
+
+def run_undo() -> int:
+    """Restore previous contrast state and COSMIC panel opacities."""
+    cdir = cache_dir()
+    undo_dir = os.path.join(state_dir(), "contrast-undo")
+    if not os.path.isdir(undo_dir):
+        sys.stderr.write("poiema-contrast: No previous contrast state available to undo.\n")
+        return 1
+
+    restored_any = False
+    for fname in ("easy-bar-contrast.css", "gnome-shell-contrast.css"):
+        src = os.path.join(undo_dir, fname)
+        if os.path.isfile(src):
+            atomic_write_text(os.path.join(cdir, fname), _read_text(src))
+            restored_any = True
+
+    op_env = os.path.join(undo_dir, "cosmic-opacity.env")
+    if os.path.isfile(op_env):
+        try:
+            ccfg = cosmic_config_dir()
+            for sub, val in read_env_file(op_env).items():
+                op_file = os.path.join(ccfg, sub, "v1", "opacity")
+                if os.path.isdir(os.path.dirname(op_file)):
+                    atomic_write_text(op_file, f"{val}\n")
+                    restored_any = True
+        except Exception as exc:
+            log_warning(f"Could not restore COSMIC opacity snapshot: {exc}")
+
+    env_src = os.path.join(undo_dir, "contrast.env")
+    if os.path.isfile(env_src):
+        env_text = _read_text(env_src)
+        atomic_write_text(os.path.join(cdir, "contrast.state"), env_text)
+        atomic_write_text(os.path.join(cdir, "contrast.env"), env_text)
+        restored_any = True
+
+    if not restored_any:
+        sys.stderr.write("poiema-contrast: Undo snapshot is empty.\n")
+        return 1
+
+    print("Restored previous contrast state.")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 2 optional event-driven wallpaper watcher (300ms debounce)
+# ---------------------------------------------------------------------------
+
+def run_watch(opts: dict[str, object]) -> int:
+    """
+    Event-driven wallpaper watcher (debounced 300ms).
+    On GNOME: listens to `gsettings monitor org.gnome.desktop.background picture-uri`.
+    On COSMIC: uses GLib/Gio FileMonitor on CosmicBackground/v1/all.
+    """
+    import subprocess
+    import time
+
+    desktop = detect_desktop(str(opts["desktop"]), opts["preset"])  # type: ignore[arg-type]
+
+    def trigger_recompute() -> None:
+        cmd = [sys.executable, os.path.realpath(__file__), "--desktop", desktop]
+        if opts["preset"]:
+            cmd.extend(["--preset", str(opts["preset"])])
+        if opts["high_contrast"]:
+            cmd.append("--high-contrast")
+        subprocess.run(cmd, check=False)
+
+    if desktop == "gnome" and _which_fast("gsettings"):
+        proc = subprocess.Popen(
+            ["gsettings", "monitor", "org.gnome.desktop.background"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        )
+        assert proc.stdout is not None
+        last_fire = 0.0
+        try:
+            for line in proc.stdout:
+                if "picture-uri" not in line:
+                    continue
+                now = time.monotonic()
+                if now - last_fire < 0.30:
+                    continue
+                time.sleep(0.30)
+                last_fire = time.monotonic()
+                trigger_recompute()
+        except KeyboardInterrupt:
+            proc.terminate()
+        return 0
+
+    try:
+        from gi.repository import Gio, GLib  # type: ignore
+
+        bg_file = os.path.join(cosmic_config_dir(), "com.system76.CosmicBackground", "v1", "all")
+        os.makedirs(os.path.dirname(bg_file), exist_ok=True)
+        gfile = Gio.File.new_for_path(bg_file)
+        monitor = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
+        pending_id = [0]
+
+        def _fire() -> bool:
+            pending_id[0] = 0
+            trigger_recompute()
+            return False
+
+        def _on_changed(_mon, _f, _of, event_type) -> None:
+            if event_type in (
+                Gio.FileMonitorEvent.CHANGES_DONE_HINT,
+                Gio.FileMonitorEvent.CREATED,
+                Gio.FileMonitorEvent.MOVED_IN,
+                Gio.FileMonitorEvent.CHANGED,
+            ):
+                if pending_id[0]:
+                    GLib.source_remove(pending_id[0])
+                pending_id[0] = GLib.timeout_add(300, _fire)
+
+        monitor.connect("changed", _on_changed)
+        loop = GLib.MainLoop()
+        try:
+            loop.run()
+        except KeyboardInterrupt:
+            loop.quit()
+        return 0
+    except ImportError:
+        log_warning("python3-gobject not installed; use systemd poiema-contrast-wallpaper.path instead.")
+        return 1
+
+
+# ---------------------------------------------------------------------------
+# Lightweight CLI parser (avoids argparse startup overhead on hot path)
+# ---------------------------------------------------------------------------
+
+USAGE_TEXT = """\
+usage: poiema-contrast [options]
+
+Project Poiema Contrast-Aware Theme Engine (WCAG 2.1 luminance & readability guardrail).
+
+options:
+  -h, --help                Show this help message and exit
+  --force                   Bypass hash cache and recompute/apply
+  --dry-run                 Compute luminance, contrast ratios, and mode without writing files
+  --undo                    Restore the previous contrast state and panel opacity
+  --status                  Show current cached contrast state
+  --watch                   Watch for wallpaper changes (300ms debounced)
+  --json                    Emit JSON output (for --dry-run or --status)
+  --preset NAME             Layout preset (easy-read|breeze|horizon|ember|gnome)
+  --desktop NAME            Desktop adapter (auto|cosmic|gnome)
+  --wallpaper PATH          Explicit wallpaper image path to evaluate
+  --edge EDGE               Panel edge to sample (bottom|top|left|right)
+  --band-pct FLOAT          Fraction of wallpaper dimension to sample (e.g., 0.08)
+  --target-cr FLOAT         Minimum WCAG contrast ratio (default: 7.0 easy-read, 4.5 others)
+  --high-contrast           Enforce WCAG AAA (7.0:1) contrast target regardless of preset
+"""
+
+
+def parse_args(argv: list[str]) -> dict[str, object]:
+    opts: dict[str, object] = {
+        "force": False,
+        "dry_run": False,
+        "undo": False,
+        "status": False,
+        "watch": False,
+        "json": False,
+        "preset": None,
+        "desktop": "auto",
+        "wallpaper": None,
+        "edge": None,
+        "band_pct": None,
+        "target_cr": None,
+        "high_contrast": False,
+    }
+    i = 0
+    n = len(argv)
+    while i < n:
+        arg = argv[i]
+        if arg in ("-h", "--help"):
+            print(USAGE_TEXT, end="")
+            raise SystemExit(0)
+        elif arg == "--force":
+            opts["force"] = True
+        elif arg == "--dry-run":
+            opts["dry_run"] = True
+        elif arg == "--undo":
+            opts["undo"] = True
+        elif arg == "--status":
+            opts["status"] = True
+        elif arg == "--watch":
+            opts["watch"] = True
+        elif arg == "--json":
+            opts["json"] = True
+        elif arg == "--high-contrast":
+            opts["high_contrast"] = True
+        elif arg in ("--preset", "--desktop", "--wallpaper", "--edge", "--band-pct", "--target-cr"):
+            if i + 1 >= n:
+                sys.stderr.write(f"poiema-contrast: error: {arg} requires a value\n")
+                raise SystemExit(2)
+            i += 1
+            val = argv[i]
+            if arg == "--preset":
+                if val not in PRESET_PROFILES:
+                    sys.stderr.write(f"poiema-contrast: error: invalid preset '{val}'\n")
+                    raise SystemExit(2)
+                opts["preset"] = val
+            elif arg == "--desktop":
+                if val not in ("auto", "cosmic", "gnome"):
+                    sys.stderr.write(f"poiema-contrast: error: invalid desktop '{val}'\n")
+                    raise SystemExit(2)
+                opts["desktop"] = val
+            elif arg == "--wallpaper":
+                opts["wallpaper"] = val
+            elif arg == "--edge":
+                if val not in ("bottom", "top", "left", "right"):
+                    sys.stderr.write(f"poiema-contrast: error: invalid edge '{val}'\n")
+                    raise SystemExit(2)
+                opts["edge"] = val
+            elif arg == "--band-pct":
+                opts["band_pct"] = float(val)
+            elif arg == "--target-cr":
+                opts["target_cr"] = float(val)
+        elif arg.startswith("--") and "=" in arg:
+            flag, val = arg.split("=", 1)
+            argv = argv[:i] + [flag, val] + argv[i + 1 :]
+            n = len(argv)
+            continue
+        else:
+            sys.stderr.write(f"poiema-contrast: error: unrecognized argument '{arg}'\n")
+            raise SystemExit(2)
+        i += 1
+    return opts
+
+
+def print_decision(decision: ContrastDecision, as_json: bool = False) -> None:
+    if as_json:
+        import json
+
+        print(json.dumps(decision.to_dict(), indent=2))
+        return
+    print(f"Preset:           {decision.preset} ({decision.desktop}, edge={decision.edge}, band={decision.band_pct*100:.0f}%)")
+    print(f"Wallpaper:        {decision.wallpaper_path or '(none)'}")
+    print(f"Luminance (L_bg): {decision.bg_luminance:.4f} (p10={decision.band_p10:.4f}, p90={decision.band_p90:.4f})")
+    print(f"Selected Mode:    {decision.mode}{' (hysteresis held)' if decision.hysteresis_held else ''}{' (fallback)' if decision.used_fallback else ''}")
+    print(f"Foreground:       {decision.fg_hex} (icons: {decision.icon_variant})")
+    print(f"Raw Contrast:     {decision.contrast_ratio:.2f}:1 (worst band decile: {decision.worst_raw_cr:.2f}:1)")
+    print(f"Target Contrast:  {decision.target_cr:.1f}:1 ({'WCAG AAA' if decision.target_cr >= 7.0 else 'WCAG AA'})")
+    print(f"Scrim Required:   {'yes (' + decision.scrim_rgba + ')' if decision.scrim_required else 'no'}")
+    print(f"Effective CR:     {decision.effective_cr:.2f}:1 (worst band decile: {decision.effective_worst_cr:.2f}:1)")
+    if decision.used_fallback and decision.fallback_reason:
+        print(f"Fallback Reason:  {decision.fallback_reason}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    opts = parse_args(sys.argv[1:] if argv is None else argv)
+
+    if opts["undo"]:
+        return run_undo()
+
+    if opts["watch"]:
+        return run_watch(opts)
+
+    cdir = cache_dir()
+    env_path = os.path.join(cdir, "contrast.env")
+    prev_env = read_env_file(env_path)
+
+    if opts["status"]:
+        if not prev_env:
+            if opts["json"]:
+                import json
+
+                print(json.dumps({"status": "uninitialized"}))
+            else:
+                print("poiema-contrast: no cached contrast state yet.")
+            return 0
+        if opts["json"]:
+            import json
+
+            print(json.dumps(prev_env, indent=2))
+        else:
+            for k, v in prev_env.items():
+                print(f"{k}={v}")
+        return 0
+
+    explicit_preset = opts["preset"]
+    desktop = detect_desktop(str(opts["desktop"]), explicit_preset)  # type: ignore[arg-type]
+    preset = detect_preset(desktop, explicit_preset)  # type: ignore[arg-type]
+    profile = PRESET_PROFILES[preset]
+    edge = str(opts["edge"] or profile.edge)
+    band_pct = float(opts["band_pct"]) if opts["band_pct"] is not None else profile.band_pct
+    high_contrast = detect_high_contrast_preference(desktop, bool(opts["high_contrast"]))
+    if opts["target_cr"] is not None:
+        target_cr = float(opts["target_cr"])
+    elif high_contrast:
+        target_cr = WCAG_AAA_CR
+    else:
+        target_cr = profile.target_cr
+
+    prev_mode = prev_env.get("POIEMA_CONTRAST_MODE")
+    wallpaper_path = resolve_wallpaper_path(desktop, opts["wallpaper"])  # type: ignore[arg-type]
+
+    wp_hash = (
+        compute_wallpaper_hash(wallpaper_path, edge, band_pct, preset, target_cr, high_contrast)
+        if wallpaper_path is not None
+        else "missing"
+    )
+
+    if (
+        not opts["force"]
+        and not opts["dry_run"]
+        and wallpaper_path is not None
+        and prev_env.get("POIEMA_WALLPAPER_HASH") == wp_hash
+        and os.path.isfile(os.path.join(cdir, "easy-bar-contrast.css"))
+    ):
+        return 0
+
+    if wallpaper_path is None or not os.path.isfile(wallpaper_path):
+        reason = (
+            "No active wallpaper path found in desktop configuration"
+            if wallpaper_path is None
+            else f"Wallpaper file not found or unreadable: {wallpaper_path}"
+        )
+        log_warning(f"{reason}; falling back to preset default polarity.")
+        fallback_mode = detect_fallback_polarity(desktop, preset)
+        decision = make_fallback_decision(
+            preset=preset,
+            desktop=desktop,
+            edge=edge,
+            band_pct=band_pct,
+            target_cr=target_cr,
+            fallback_mode=fallback_mode,
+            wallpaper_path=wallpaper_path or "",
+            reason=reason,
+            high_contrast=high_contrast,
+        )
+    else:
+        try:
+            rgb_bytes = sample_wallpaper_rgb(wallpaper_path, edge, band_pct)
+            l_bg, p10, p90 = compute_band_luminance_from_rgb_bytes(rgb_bytes)
+            decision = evaluate_contrast(
+                l_bg,
+                p10,
+                p90,
+                prev_mode=prev_mode,
+                preset=preset,
+                desktop=desktop,
+                edge=edge,
+                band_pct=band_pct,
+                target_cr=target_cr,
+                wallpaper_path=wallpaper_path,
+                wallpaper_hash=wp_hash,
+                high_contrast=high_contrast,
+            )
+        except Exception as exc:
+            reason = f"Failed to parse wallpaper '{wallpaper_path}': {exc}"
+            log_warning(f"{reason}; falling back to preset default polarity.")
+            fallback_mode = detect_fallback_polarity(desktop, preset)
+            decision = make_fallback_decision(
+                preset=preset,
+                desktop=desktop,
+                edge=edge,
+                band_pct=band_pct,
+                target_cr=target_cr,
+                fallback_mode=fallback_mode,
+                wallpaper_path=wallpaper_path,
+                reason=reason,
+                high_contrast=high_contrast,
+            )
+
+    if opts["dry_run"]:
+        print_decision(decision, as_json=bool(opts["json"]))
+        return 0
+
+    apply_decision(decision)
+    if opts["json"]:
+        print_decision(decision, as_json=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

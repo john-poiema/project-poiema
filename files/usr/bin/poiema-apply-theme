@@ -2,7 +2,13 @@
 set -euo pipefail
 
 PRESET="${1:-}"
-PRESETS_DIR="/usr/share/poiema/presets"
+if [[ -n "${POIEMA_THEMES_DIR:-}" ]]; then
+    PRESETS_DIR="$POIEMA_THEMES_DIR"
+elif [[ -d "/usr/share/poiema/themes" ]]; then
+    PRESETS_DIR="/usr/share/poiema/themes"
+else
+    PRESETS_DIR="/usr/share/poiema/presets"
+fi
 COSMIC_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic"
 BACKUP_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/poiema/layout-backups"
 MAX_BACKUPS=5
@@ -17,6 +23,9 @@ if [[ -d "$COSMIC_CFG" ]]; then
     mkdir -p "$BACKUP_ROOT"
     STAMP="$(date +%Y%m%d-%H%M%S)"
     BACKUP_DIR="$BACKUP_ROOT/cosmic-$STAMP"
+    if [[ -e "$BACKUP_DIR" ]]; then
+        BACKUP_DIR="${BACKUP_DIR}-$$"
+    fi
     mv "$COSMIC_CFG" "$BACKUP_DIR"
 
     # Safely prune backups beyond MAX_BACKUPS (keep newest 5)
@@ -35,7 +44,15 @@ fi
 mkdir -p "$COSMIC_CFG"
 cp -a "$PRESETS_DIR/$PRESET/." "$COSMIC_CFG/"
 
-# 3. Notify calmly
+# 3. Recompute contrast-aware taskbar tokens & readability guardrail
+CONTRAST_BIN="${POIEMA_CONTRAST_BIN:-/usr/bin/poiema-contrast}"
+if [[ -x "$CONTRAST_BIN" ]]; then
+    "$CONTRAST_BIN" --force --preset "$PRESET" || true
+elif command -v poiema-contrast >/dev/null 2>&1; then
+    poiema-contrast --force --preset "$PRESET" || true
+fi
+
+# 4. Notify calmly
 if command -v notify-send >/dev/null 2>&1; then
     notify-send -u normal -a "Project Poiema" -i poiema-home \
         "Layout Updated" \

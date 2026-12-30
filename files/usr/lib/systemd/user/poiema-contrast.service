@@ -1,0 +1,11 @@
+[Unit]
+Description=Project Poiema Contrast-Aware Theme Evaluation
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/poiema-contrast
+
+[Install]
+WantedBy=graphical-session.target
