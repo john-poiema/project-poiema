@@ -2,22 +2,41 @@
 set -euo pipefail
 
 PRESET="${1:-}"
-PRESETS_DIR="/usr/share/poiema/presets"
-COSMIC_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/cosmic"
+THEMES_DIR="${POIEMA_THEMES_DIR:-/usr/share/poiema/themes}"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+COSMIC_CFG="$CONFIG_HOME/cosmic"
+AUTOSTART_DIR="$CONFIG_HOME/autostart"
+AUTOSTART_FILE="$AUTOSTART_DIR/poiema-easy-bar.desktop"
 BACKUP_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/poiema/layout-backups"
 MAX_BACKUPS=5
 
-if [[ -z "$PRESET" || ! -d "$PRESETS_DIR/$PRESET" ]]; then
-    echo "Usage: poiema-apply-theme <easy-read|horizon|breeze|ember>" >&2
+case "$PRESET" in
+    easy-read) DISPLAY_NAME="Easy Read" ;;
+    horizon)   DISPLAY_NAME="Horizon" ;;
+    breeze)    DISPLAY_NAME="Breeze" ;;
+    ember)     DISPLAY_NAME="Ember" ;;
+    *)
+        echo "Usage: poiema-apply-theme <easy-read|horizon|breeze|ember>" >&2
+        exit 1
+        ;;
+esac
+
+THEME_DIR="$THEMES_DIR/$PRESET"
+if [[ ! -d "$THEME_DIR" ]]; then
+    echo "Error: theme directory not found: $THEME_DIR" >&2
     exit 1
 fi
 
-# 1. Back up existing COSMIC config instead of deleting it
+# 1. Back up existing COSMIC config (keep user favorites & unrelated settings intact)
 if [[ -d "$COSMIC_CFG" ]]; then
     mkdir -p "$BACKUP_ROOT"
     STAMP="$(date +%Y%m%d-%H%M%S)"
     BACKUP_DIR="$BACKUP_ROOT/cosmic-$STAMP"
-    mv "$COSMIC_CFG" "$BACKUP_DIR"
+    # Avoid colliding if switched twice within the same second
+    if [[ -e "$BACKUP_DIR" ]]; then
+        BACKUP_DIR="${BACKUP_DIR}-$$"
+    fi
+    cp -a "$COSMIC_CFG" "$BACKUP_DIR"
 
     # Safely prune backups beyond MAX_BACKUPS (keep newest 5)
     mapfile -d '' -t ALL_BACKUPS < <(
@@ -31,13 +50,39 @@ if [[ -d "$COSMIC_CFG" ]]; then
     fi
 fi
 
-# 2. Apply the selected preset
+# 2. Apply only the layout, theme mode, and wallpaper files from the preset
 mkdir -p "$COSMIC_CFG"
-cp -a "$PRESETS_DIR/$PRESET/." "$COSMIC_CFG/"
+rm -rf "${COSMIC_CFG}"/com.system76.CosmicPanel* \
+       "${COSMIC_CFG}"/com.system76.CosmicTheme.Mode \
+       "${COSMIC_CFG}"/com.system76.CosmicBackground
 
-# 3. Notify calmly
+cp -a /usr/share/cosmic/com.system76.CosmicPanel* "$COSMIC_CFG/" 2>/dev/null || true
+cp -a "$THEME_DIR/." "$COSMIC_CFG/"
+
+# 3. Reload COSMIC panel and manage Easy Read custom bottom bar
+pkill -x cosmic-panel 2>/dev/null || true
+
+if [[ "$PRESET" == "easy-read" ]]; then
+    mkdir -p "$AUTOSTART_DIR"
+    cat <<'DESKTOP' > "$AUTOSTART_FILE"
+[Desktop Entry]
+Type=Application
+Name=Poiema Easy Read Bar
+Exec=/usr/bin/poiema-easy-bar
+X-GNOME-Autostart-enabled=true
+DESKTOP
+    pkill -f '/usr/bin/poiema-easy-bar' 2>/dev/null || true
+    if [[ -x /usr/bin/poiema-easy-bar ]]; then
+        nohup /usr/bin/poiema-easy-bar >/dev/null 2>&1 &
+    fi
+else
+    rm -f "$AUTOSTART_FILE"
+    pkill -f '/usr/bin/poiema-easy-bar' 2>/dev/null || true
+fi
+
+# 4. Notify calmly
 if command -v notify-send >/dev/null 2>&1; then
     notify-send -u normal -a "Project Poiema" -i poiema-home \
         "Layout Updated" \
-        "Switched to $PRESET. Your previous layout was backed up automatically." || true
+        "Switched to $DISPLAY_NAME. Your previous layout was backed up automatically." || true
 fi

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -111,11 +112,12 @@ def find_preview_image(layout_id: str):
 
 def detect_current_layout():
     try:
-        autostart = Path.home() / ".config" / "autostart" / "poiema-easy-bar.desktop"
+        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+        autostart = config_home / "autostart" / "poiema-easy-bar.desktop"
         if autostart.is_file():
             return "easy-read"
 
-        cosmic = Path.home() / ".config" / "cosmic"
+        cosmic = config_home / "cosmic"
         dark_file = cosmic / "com.system76.CosmicTheme.Mode" / "v1" / "is_dark"
         if dark_file.is_file() and dark_file.read_text(encoding="utf-8").strip().lower() == "true":
             return "ember"
