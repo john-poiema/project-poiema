@@ -252,21 +252,138 @@ cp -a /etc/skel/. /home/liveuser/
 rm -f /home/liveuser/.config/autostart/poiema-welcome.desktop
 chown -R liveuser:liveuser /home/liveuser
 
-# Configure greetd autologin into COSMIC session for liveuser
+# Configure greetd autologin into COSMIC session for liveuser.
+# Fedora's cosmic-greeter.service passes --config /etc/greetd/cosmic-greeter.toml
+# (it ignores /etc/greetd/config.toml), and COSMIC expects `start-cosmic` so the
+# Wayland environment and XDG session variables are initialized properly.
+if ! command -v start-cosmic >/dev/null 2>&1; then
+  echo "ERROR: start-cosmic binary not found in live ISO image" >&2
+  exit 1
+fi
+
+GREETER_CFG="/etc/greetd/cosmic-greeter.toml"
 mkdir -p /etc/greetd
-cat > /etc/greetd/config.toml <<'EOF'
+if [[ ! -f "${GREETER_CFG}" ]]; then
+  cat > "${GREETER_CFG}" <<'EOF'
 [terminal]
 vt = 1
 
-[initial_session]
-command = "cosmic-session"
-user = "liveuser"
+[general]
+service = "cosmic-greeter"
 
 [default_session]
-command = "cosmic-greeter"
+command = "cosmic-greeter-start"
 user = "cosmic-greeter"
 EOF
+fi
+
+python3 - "${GREETER_CFG}" <<'PYEOF'
+from pathlib import Path
+import re
+import sys
+
+cfg_path = Path(sys.argv[1])
+text = cfg_path.read_text(encoding="utf-8")
+# Strip any pre-existing [initial_session] block while preserving [terminal], [general], and [default_session].
+text = re.sub(r"(?ms)^\[initial_session\]\n.*?(?=^\[|\Z)", "", text).rstrip() + "\n\n"
+text += (
+    "[initial_session]\n"
+    'command = "start-cosmic"\n'
+    'user = "liveuser"\n'
+)
+cfg_path.write_text(text, encoding="utf-8")
+PYEOF
+
+echo "--- Resulting ${GREETER_CFG} ---"
+cat "${GREETER_CFG}"
+
+systemctl set-default graphical.target
 systemctl enable cosmic-greeter.service || systemctl enable greetd.service
+if systemctl list-unit-files cosmic-greeter-daemon.service >/dev/null 2>&1; then
+  systemctl enable cosmic-greeter-daemon.service || true
+fi
+
+# VM-only diagnostic reporter for CI UEFI QEMU smoke-boot verification of the live ISO.
+# Guarded by ConditionVirtualization=vm so it never runs on bare-metal hardware.
+cat > /usr/libexec/poiema-live-boot-report <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+
+OUT="/dev/ttyS0"
+if [[ ! -c "${OUT}" ]]; then
+  exit 0
+fi
+
+log() {
+  printf '%s\n' "$*" > "${OUT}" 2>/dev/null || true
+}
+
+log "POIEMA_LIVE_SMOKE_START"
+
+LIVE_HOME_OWNER="$(stat -Lc '%U:%G' /home/liveuser 2>/dev/null || echo missing)"
+GREETER_OWNER="$(stat -Lc '%U:%G' /var/lib/cosmic-greeter 2>/dev/null || echo missing)"
+log "POIEMA_CHECK home_liveuser=${LIVE_HOME_OWNER} cosmic_greeter_dir=${GREETER_OWNER}"
+
+OWNERSHIP_OK="true"
+if [[ "${LIVE_HOME_OWNER}" != "liveuser:liveuser" ]]; then
+  log "POIEMA_ERR /home/liveuser expected liveuser:liveuser, got ${LIVE_HOME_OWNER}"
+  OWNERSHIP_OK="false"
+fi
+if [[ "${GREETER_OWNER}" != "cosmic-greeter:cosmic-greeter" ]]; then
+  log "POIEMA_ERR /var/lib/cosmic-greeter expected cosmic-greeter:cosmic-greeter, got ${GREETER_OWNER}"
+  OWNERSHIP_OK="false"
+fi
+
+SESSION_OK="false"
+for _ in $(seq 1 45); do
+  GREETER_ACTIVE="$(systemctl is-active cosmic-greeter.service 2>/dev/null || true)"
+  if [[ "${GREETER_ACTIVE}" == "active" ]] && pgrep -u liveuser -x cosmic-comp >/dev/null 2>&1; then
+    sleep 5
+    if [[ "$(systemctl is-active cosmic-greeter.service 2>/dev/null || true)" == "active" ]] \
+      && pgrep -u liveuser -x cosmic-comp >/dev/null 2>&1; then
+      SESSION_OK="true"
+      break
+    fi
+  fi
+  sleep 2
+done
+
+if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" ]]; then
+  log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp"
+  exit 0
+fi
+
+log "POIEMA_LIVE_SMOKE_FAIL ownership=${OWNERSHIP_OK} session=${SESSION_OK}"
+log "--- systemctl status cosmic-greeter.service ---"
+systemctl status cosmic-greeter.service --no-pager > "${OUT}" 2>&1 || true
+log "--- /etc/greetd/cosmic-greeter.toml ---"
+cat /etc/greetd/cosmic-greeter.toml > "${OUT}" 2>&1 || true
+log "--- loginctl list-sessions ---"
+loginctl list-sessions --no-pager > "${OUT}" 2>&1 || true
+log "--- processes (greetd/cosmic/liveuser) ---"
+ps -ef | grep -E 'greetd|cosmic|liveuser' | grep -v grep > "${OUT}" 2>&1 || true
+log "--- journalctl (cosmic-greeter & liveuser) ---"
+journalctl -b --no-pager -n 120 > "${OUT}" 2>&1 || true
+log "POIEMA_LIVE_SMOKE_DUMP_END"
+exit 1
+EOF
+chmod 0755 /usr/libexec/poiema-live-boot-report
+
+cat > /etc/systemd/system/poiema-live-boot-report.service <<'EOF'
+[Unit]
+Description=Project Poiema Live ISO VM Boot Smoke Reporter
+ConditionVirtualization=vm
+After=graphical.target cosmic-greeter.service
+Wants=cosmic-greeter.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/poiema-live-boot-report
+
+[Install]
+WantedBy=graphical.target
+EOF
+systemctl enable poiema-live-boot-report.service
 
 # ---------------------------------------------------------------------------
 # 8. Disable background update services that make no sense in a live ISO
