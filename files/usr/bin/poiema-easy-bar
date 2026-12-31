@@ -5,16 +5,23 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import urllib.request
 
-ctypes.CDLL("libgtk4-layer-shell.so.0")
+ctypes.CDLL("libgtk4-layer-shell.so.0", mode=ctypes.RTLD_GLOBAL)
 
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
+try:
+    gi.require_version("GioUnix", "2.0")
+    from gi.repository import GioUnix
+except (ValueError, ImportError):
+    GioUnix = None
 from gi.repository import Gtk, Gdk, Gio, GLib, Gtk4LayerShell
 
 FAVORITES_PATH = os.path.expanduser(
@@ -34,6 +41,13 @@ WEATHER_CONFIG_PATH = os.path.join(
 SYMBOLIC_ICON_ROOT = os.environ.get(
     "POIEMA_SYMBOLIC_ICON_DIR", "/usr/share/icons/poiema/symbolic"
 )
+
+DESKTOP_ID_ALIASES = {
+    "firefox": ("firefox", "org.mozilla.firefox"),
+    "org.mozilla.firefox": ("org.mozilla.firefox", "firefox"),
+    "google-chrome": ("google-chrome", "com.google.Chrome"),
+    "com.google.Chrome": ("com.google.Chrome", "google-chrome"),
+}
 
 FRIENDLY_NAMES = {
     "firefox": "Internet",
@@ -320,6 +334,36 @@ def make_button(icon_widget, text, callback, extra_class=None):
     return btn
 
 
+def desktop_id_candidates(app_id):
+    """Return candidate .desktop filenames for a COSMIC favorites entry."""
+    base = app_id[:-8] if app_id.endswith(".desktop") else app_id
+    aliases = DESKTOP_ID_ALIASES.get(base, (base,))
+    seen = set()
+    result = []
+    for candidate in aliases:
+        desktop_id = candidate if candidate.endswith(".desktop") else f"{candidate}.desktop"
+        if desktop_id not in seen:
+            seen.add(desktop_id)
+            result.append(desktop_id)
+    return result
+
+
+def resolve_desktop_app_info(app_id, loader=None):
+    """Safely look up a DesktopAppInfo, handling PyGObject 3.58+ TypeError on NULL."""
+    if loader is None:
+        app_info_cls = GioUnix.DesktopAppInfo if GioUnix is not None else Gio.DesktopAppInfo
+        loader = app_info_cls.new
+
+    for desktop_id in desktop_id_candidates(app_id):
+        try:
+            info = loader(desktop_id)
+        except (TypeError, GLib.Error):
+            info = None
+        if info is not None:
+            return info
+    return None
+
+
 class EasyReadBar(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.poiema.EasyReadBar")
@@ -357,14 +401,15 @@ class EasyReadBar(Gtk.Application):
         monitors = display.get_monitors()
         if monitors.get_n_items() > 0:
             geom = monitors.get_item(0).get_geometry()
-            win.set_default_size(geom.width, -1)
-            win.set_size_request(geom.width, -1)
+            if geom.width > 0:
+                win.set_default_size(geom.width, -1)
 
         Gtk4LayerShell.init_for_window(win)
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.ON_DEMAND)
         Gtk4LayerShell.auto_exclusive_zone_enable(win)
 
         root = Gtk.CenterBox()
@@ -402,12 +447,23 @@ class EasyReadBar(Gtk.Application):
         right.append(self._build_clock_menu())
         root.set_end_widget(right)
 
-        self._reload_contrast()
-        self._watch_contrast()
-        self._reload_favorites()
-        self._watch_favorites()
-        self._update_clock()
-        self._refresh_weather()
+        for step_name, fn in (
+            ("reload_contrast", self._reload_contrast),
+            ("watch_contrast", self._watch_contrast),
+            ("reload_favorites", self._reload_favorites),
+            ("watch_favorites", self._watch_favorites),
+            ("update_clock", self._update_clock),
+            ("refresh_weather", self._refresh_weather),
+        ):
+            try:
+                fn()
+            except Exception:
+                print(
+                    f"poiema-easy-bar: error during {step_name}:",
+                    file=sys.stderr,
+                )
+                traceback.print_exc(file=sys.stderr)
+
         GLib.timeout_add_seconds(1, self._update_clock)
         GLib.timeout_add_seconds(1800, self._refresh_weather)
 
@@ -614,13 +670,13 @@ class EasyReadBar(Gtk.Application):
 
     def _read_favorite_ids(self):
         if not os.path.exists(FAVORITES_PATH):
-            return ["firefox", "com.system76.CosmicFiles"]
+            return ["org.mozilla.firefox", "com.system76.CosmicFiles"]
         try:
             with open(FAVORITES_PATH, "r", encoding="utf-8") as f:
                 ids = re.findall(r'"([^"]+)"', f.read())
-            return ids if ids else ["firefox", "com.system76.CosmicFiles"]
+            return ids if ids else ["org.mozilla.firefox", "com.system76.CosmicFiles"]
         except OSError:
-            return ["firefox", "com.system76.CosmicFiles"]
+            return ["org.mozilla.firefox", "com.system76.CosmicFiles"]
 
     def _reload_favorites(self):
         child = self.fav_box.get_first_child()
@@ -630,8 +686,7 @@ class EasyReadBar(Gtk.Application):
             child = next_child
 
         for app_id in self._read_favorite_ids():
-            desktop_id = app_id if app_id.endswith(".desktop") else f"{app_id}.desktop"
-            app_info = Gio.DesktopAppInfo.new(desktop_id)
+            app_info = resolve_desktop_app_info(app_id)
             if not app_info:
                 continue
 

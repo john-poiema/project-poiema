@@ -105,6 +105,106 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
             save_cfg({"mode": "auto"}, cfg_path)
             self.assertEqual(load_cfg(cfg_path), {"mode": "auto"})
 
+    def test_easy_bar_handles_missing_desktop_entries_and_aliases(self):
+        source = EASY_BAR.read_text(encoding="utf-8")
+        self.assertIn("mode=ctypes.RTLD_GLOBAL", source)
+        self.assertIn("KeyboardMode.ON_DEMAND", source)
+
+        tree = ast.parse(source, filename=str(EASY_BAR))
+        wanted_funcs = {"desktop_id_candidates", "resolve_desktop_app_info"}
+        wanted_assigns = {"DESKTOP_ID_ALIASES"}
+        body = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
+                body.append(node)
+            elif isinstance(node, ast.Assign):
+                if any(isinstance(t, ast.Name) and t.id in wanted_assigns for t in node.targets):
+                    body.append(node)
+        module_ast = ast.Module(body=body, type_ignores=[])
+        ast.fix_missing_locations(module_ast)
+
+        class DummyGLibError(Exception):
+            pass
+
+        class DummyGLib:
+            Error = DummyGLibError
+
+        ns = {"GLib": DummyGLib}
+        exec(compile(module_ast, str(EASY_BAR), "exec"), ns)
+        resolve = ns["resolve_desktop_app_info"]
+
+        def fake_pygobject_358_loader(desktop_id):
+            if desktop_id == "org.mozilla.firefox.desktop":
+                return {"desktop_id": desktop_id}
+            raise TypeError("constructor returned NULL")
+
+        # Must not raise on missing desktop IDs (e.g. uninstalled Chrome)
+        self.assertIsNone(resolve("com.google.Chrome", loader=fake_pygobject_358_loader))
+        # Must transparently resolve legacy "firefox" to Fedora 45's org.mozilla.firefox.desktop
+        self.assertEqual(
+            resolve("firefox", loader=fake_pygobject_358_loader),
+            {"desktop_id": "org.mozilla.firefox.desktop"},
+        )
+
+    def test_cosmic_1_12_wallpaper_configs_point_to_real_files(self):
+        real_day = "/usr/share/backgrounds/poiema/8cec96f2.jpeg"
+        real_dark = "/usr/share/backgrounds/poiema/9e0da3dc.jpeg"
+
+        skel_cosmic = REPO_ROOT / "files" / "etc" / "skel" / ".config" / "cosmic"
+        for rel, expected_wp in (
+            ("com.system76.CosmicBackground/v1/all", real_day),
+            ("com.system76.CosmicBackground.Light/v1/all", real_day),
+            ("com.system76.CosmicBackground.Dark/v1/all", real_dark),
+        ):
+            cfg = skel_cosmic / rel
+            self.assertTrue(cfg.is_file(), f"Missing skel wallpaper config: {cfg}")
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn(expected_wp, text)
+            self.assertNotIn("poiema-day.png", text)
+            self.assertNotIn("poiema-sunset.png", text)
+            same_on_all = cfg.parent / "same-on-all"
+            self.assertTrue(same_on_all.is_file())
+            self.assertEqual(same_on_all.read_text(encoding="utf-8").strip(), "true")
+
+        themes_root = REPO_ROOT / "files" / "usr" / "share" / "poiema" / "themes"
+        for preset, expected_wp in (
+            ("easy-read", real_day),
+            ("breeze", real_day),
+            ("horizon", real_day),
+            ("ember", real_dark),
+        ):
+            cfg = themes_root / preset / "com.system76.CosmicBackground" / "v1" / "all"
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn(expected_wp, text)
+            self.assertNotIn("poiema-day.png", text)
+            self.assertNotIn("poiema-sunset.png", text)
+
+        apply_theme = (REPO_ROOT / "files" / "usr" / "bin" / "poiema-apply-theme").read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.${BG_MODE}/v1", apply_theme)
+
+        path_unit = (
+            REPO_ROOT / "files" / "usr" / "lib" / "systemd" / "user" / "poiema-contrast-wallpaper.path"
+        ).read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.Light/v1/all", path_unit)
+        self.assertIn("com.system76.CosmicBackground.Dark/v1/all", path_unit)
+
+        build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.Light", build_sh)
+        self.assertIn("com.system76.CosmicBackground.Dark", build_sh)
+        self.assertIn("rm -rf /usr/share/backgrounds/cosmic/*", build_sh)
+
+        wp_dir = REPO_ROOT / "system_files" / "usr" / "share" / "backgrounds" / "poiema"
+        for fname in (
+            "8cec96f2.jpeg",
+            "9e0da3dc.jpeg",
+            "poiema-silk-light.jpg",
+            "poiema-silk-dark.jpg",
+            "poiema-dawn-light.jpg",
+            "poiema-dusk-dark.jpg",
+        ):
+            self.assertTrue((wp_dir / fname).is_file(), f"Missing Poiema wallpaper: {fname}")
+            self.assertIn(fname, build_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

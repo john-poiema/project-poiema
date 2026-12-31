@@ -871,14 +871,29 @@ def resolve_wallpaper_path(desktop: str, explicit: str | None = None) -> str | N
         return os.path.expanduser(explicit)
 
     if desktop == "cosmic":
-        bg_dir = os.path.join(cosmic_config_dir(), "com.system76.CosmicBackground", "v1")
-        candidates = [os.path.join(bg_dir, "all")]
-        if os.path.isdir(bg_dir):
-            for name in sorted(os.listdir(bg_dir)):
-                if name != "all" and not name.startswith("."):
-                    full = os.path.join(bg_dir, name)
-                    if os.path.isfile(full):
-                        candidates.append(full)
+        cfg_root = cosmic_config_dir()
+        is_dark = False
+        mode_file = os.path.join(cfg_root, "com.system76.CosmicTheme.Mode", "v1", "is_dark")
+        if os.path.isfile(mode_file):
+            try:
+                is_dark = _read_text(mode_file).strip().lower() == "true"
+            except OSError:
+                is_dark = False
+        mode_dirs = (
+            ["com.system76.CosmicBackground.Dark", "com.system76.CosmicBackground", "com.system76.CosmicBackground.Light"]
+            if is_dark
+            else ["com.system76.CosmicBackground.Light", "com.system76.CosmicBackground", "com.system76.CosmicBackground.Dark"]
+        )
+        candidates: list[str] = []
+        for dir_name in mode_dirs:
+            bg_dir = os.path.join(cfg_root, dir_name, "v1")
+            candidates.append(os.path.join(bg_dir, "all"))
+            if os.path.isdir(bg_dir):
+                for name in sorted(os.listdir(bg_dir)):
+                    if name not in ("all", "same-on-all", "backgrounds") and not name.startswith("."):
+                        full = os.path.join(bg_dir, name)
+                        if os.path.isfile(full):
+                            candidates.append(full)
         for cand in candidates:
             if os.path.isfile(cand):
                 try:
@@ -1194,10 +1209,14 @@ def run_watch(opts: dict[str, object]) -> int:
     try:
         from gi.repository import Gio, GLib  # type: ignore
 
-        bg_file = os.path.join(cosmic_config_dir(), "com.system76.CosmicBackground", "v1", "all")
-        os.makedirs(os.path.dirname(bg_file), exist_ok=True)
-        gfile = Gio.File.new_for_path(bg_file)
-        monitor = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
+        cfg_root = cosmic_config_dir()
+        watch_paths = [
+            os.path.join(cfg_root, "com.system76.CosmicBackground", "v1", "all"),
+            os.path.join(cfg_root, "com.system76.CosmicBackground.Light", "v1", "all"),
+            os.path.join(cfg_root, "com.system76.CosmicBackground.Dark", "v1", "all"),
+            os.path.join(cfg_root, "com.system76.CosmicTheme.Mode", "v1", "is_dark"),
+        ]
+        monitors = []
         pending_id = [0]
 
         def _fire() -> bool:
@@ -1216,7 +1235,12 @@ def run_watch(opts: dict[str, object]) -> int:
                     GLib.source_remove(pending_id[0])
                 pending_id[0] = GLib.timeout_add(300, _fire)
 
-        monitor.connect("changed", _on_changed)
+        for watch_file in watch_paths:
+            os.makedirs(os.path.dirname(watch_file), exist_ok=True)
+            gfile = Gio.File.new_for_path(watch_file)
+            mon = gfile.monitor_file(Gio.FileMonitorFlags.NONE, None)
+            mon.connect("changed", _on_changed)
+            monitors.append(mon)
         loop = GLib.MainLoop()
         try:
             loop.run()

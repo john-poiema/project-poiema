@@ -170,13 +170,22 @@ touch /usr/share/anaconda/interactive-defaults.ks
     "${SCRIPT_DIR}/anaconda/interactive-defaults.ks.tmpl"
 } >> /usr/share/anaconda/interactive-defaults.ks
 
-# Brand Anaconda installer icon with Project Poiema icon
-if [[ -f /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg ]]; then
+# Install dedicated Project Poiema installer icons (64-512px PNGs matching poiema-home / poiema-welcome)
+if [[ -d "${SCRIPT_DIR}/live-welcome/icons" ]]; then
+  cp -a "${SCRIPT_DIR}/live-welcome/icons/." /usr/share/icons/hicolor/
+fi
+
+# Brand Anaconda installer SVG icon with dedicated Project Poiema installer vector icon
+INSTALLER_SVG="${SCRIPT_DIR}/live-welcome/poiema-install.svg"
+if [[ ! -f "${INSTALLER_SVG}" ]]; then
+  INSTALLER_SVG="/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg"
+fi
+if [[ -f "${INSTALLER_SVG}" ]]; then
   for target_icon in \
     /usr/share/icons/hicolor/48x48/apps/org.fedoraproject.AnacondaInstaller.svg \
     /usr/share/icons/hicolor/scalable/apps/org.fedoraproject.AnacondaInstaller.svg; do
     mkdir -p "$(dirname "${target_icon}")"
-    cp /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg "${target_icon}"
+    cp "${INSTALLER_SVG}" "${target_icon}"
   done
 fi
 
@@ -192,6 +201,22 @@ cp "${SCRIPT_DIR}/live-welcome/poiema-install.desktop" \
 mkdir -p /etc/xdg/autostart
 cp "${SCRIPT_DIR}/live-welcome/poiema-live-welcome.desktop" \
   /etc/xdg/autostart/poiema-live-welcome.desktop
+
+# Register a matching app_id desktop entry in /usr/share/applications so COSMIC
+# docks/panels (Horizon, Breeze, Ember) resolve the running Live Welcome window
+# to the poiema-welcome icon instead of a generic fallback icon.
+cat > /usr/share/applications/org.projectpoiema.LiveWelcome.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Welcome to Project Poiema
+Comment=Try Project Poiema safely or launch the guided installer
+Exec=/usr/bin/poiema-live-welcome
+Icon=poiema-welcome
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=org.projectpoiema.LiveWelcome
+EOF
 
 # Hide duplicate stock liveinst launcher so users see one friendly "Install Project Poiema"
 for stock_desktop in \
@@ -224,7 +249,7 @@ cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
     "com.system76.CosmicFiles",
     "poiema-app-hub",
     "com.system76.CosmicSettings",
-    "firefox",
+    "org.mozilla.firefox",
 ]
 EOF
 
@@ -307,16 +332,40 @@ fi
 # for /dev/dri/card* DRM master on tty1 (Red Hat Bugzilla #2531653 / #2549227).
 systemctl mask kmsconvt@tty1.service || true
 
-# Ensure the live desktop uses an opaque daytime wallpaper if poiema-day.png is not present.
-if [[ ! -f /usr/share/backgrounds/poiema/poiema-day.png && -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
-  for bg_cfg in \
-    /etc/skel/.config/cosmic/com.system76.CosmicBackground/v1/all \
-    /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all; do
-    if [[ -f "${bg_cfg}" ]]; then
-      sed -i 's|/usr/share/backgrounds/poiema/poiema-day.png|/usr/share/backgrounds/poiema/8cec96f2.jpeg|g' "${bg_cfg}"
-    fi
+# Ensure live desktop & COSMIC 1.12 per-mode wallpaper configs point to real bundled wallpapers
+# and are writable by liveuser (avoids cosmic-bg#159 unresponsive wallpaper selection).
+if [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
+  DAY_WP="/usr/share/backgrounds/poiema/8cec96f2.jpeg"
+  DARK_WP="/usr/share/backgrounds/poiema/9e0da3dc.jpeg"
+  [[ -f "${DARK_WP}" ]] || DARK_WP="${DAY_WP}"
+
+  for base_home in /etc/skel /home/liveuser; do
+    for mode_pair in \
+      "com.system76.CosmicBackground:${DAY_WP}" \
+      "com.system76.CosmicBackground.Light:${DAY_WP}" \
+      "com.system76.CosmicBackground.Dark:${DARK_WP}"; do
+      cfg_id="${mode_pair%%:*}"
+      wp_path="${mode_pair#*:}"
+      cfg_dir="${base_home}/.config/cosmic/${cfg_id}/v1"
+      mkdir -p "${cfg_dir}"
+      printf 'true\n' > "${cfg_dir}/same-on-all"
+      if [[ ! -f "${cfg_dir}/all" ]] || grep -qE 'poiema-(day|sunset)\.png|system76-cosmic-' "${cfg_dir}/all"; then
+        cat > "${cfg_dir}/all" <<EOF
+(
+    output: "all",
+    source: Path("${wp_path}"),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    transition_duration: 500,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)
+EOF
+      fi
+    done
   done
-  chown liveuser:liveuser /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all || true
+  chown -R liveuser:liveuser /home/liveuser/.config/cosmic || true
 fi
 
 # VM-only diagnostic reporter for CI UEFI QEMU smoke-boot verification of the live ISO.
@@ -369,12 +418,21 @@ done
 log "--- liveuser processes ---"
 ps -u liveuser -o pid,comm,args --no-headers > "${OUT}" 2>&1 || true
 
-if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" ]]; then
-  log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp"
+EASY_BAR_OK="false"
+if pgrep -u liveuser -f '/usr/bin/poiema-easy-bar' >/dev/null 2>&1; then
+  EASY_BAR_OK="true"
+fi
+log "POIEMA_CHECK easy_bar_running=${EASY_BAR_OK}"
+
+log "--- easy-bar / python / layer-shell journal excerpts ---"
+journalctl -b --no-pager | grep -iE 'poiema-easy-bar|Gtk4LayerShell|layer surface|Traceback|TypeError' | tail -n 40 > "${OUT}" 2>&1 || true
+
+if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" && "${EASY_BAR_OK}" == "true" ]]; then
+  log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp easy-bar=running"
   exit 0
 fi
 
-log "POIEMA_LIVE_SMOKE_FAIL ownership=${OWNERSHIP_OK} session=${SESSION_OK}"
+log "POIEMA_LIVE_SMOKE_FAIL ownership=${OWNERSHIP_OK} session=${SESSION_OK} easy_bar=${EASY_BAR_OK}"
 log "--- systemctl status cosmic-greeter.service ---"
 systemctl status cosmic-greeter.service --no-pager > "${OUT}" 2>&1 || true
 log "--- /etc/greetd/cosmic-greeter.toml ---"

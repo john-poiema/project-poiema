@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Soft Sky-Blue Squircle Background (matching poiema-home / poiema-welcome) -->
+    <linearGradient id="bgSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E7F4FF"/>
+      <stop offset="55%" stop-color="#F6FBFF"/>
+      <stop offset="100%" stop-color="#C8E4FB"/>
+    </linearGradient>
+
+    <radialGradient id="warmCenterGlow" cx="52%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#FFF5C8" stop-opacity="0.92"/>
+      <stop offset="55%" stop-color="#FFE699" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FFE699" stop-opacity="0.0"/>
+    </radialGradient>
+
+    <linearGradient id="squircleStroke" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9BC7EE"/>
+      <stop offset="100%" stop-color="#6EA8DF"/>
+    </linearGradient>
+
+    <!-- Poiema Blue Ribbon Bowl -->
+    <linearGradient id="bowlGrad" x1="14%" y1="30%" x2="86%" y2="72%">
+      <stop offset="0%" stop-color="#0A4EC2"/>
+      <stop offset="30%" stop-color="#1E88F5"/>
+      <stop offset="55%" stop-color="#4FD8FF"/>
+      <stop offset="78%" stop-color="#1668D4"/>
+      <stop offset="100%" stop-color="#38C6FF"/>
+    </linearGradient>
+
+    <!-- Poiema Gold Stem -->
+    <linearGradient id="stemGrad" x1="56%" y1="45%" x2="12%" y2="86%">
+      <stop offset="0%" stop-color="#FFDC62"/>
+      <stop offset="48%" stop-color="#FBC02D"/>
+      <stop offset="76%" stop-color="#E5A220"/>
+      <stop offset="90%" stop-color="#589BB8"/>
+      <stop offset="100%" stop-color="#1A8CE0"/>
+    </linearGradient>
+
+    <!-- Four-Point Star Halo -->
+    <radialGradient id="starGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="1.0"/>
+      <stop offset="28%" stop-color="#FFF3B0" stop-opacity="0.86"/>
+      <stop offset="60%" stop-color="#FFD54F" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#FFD54F" stop-opacity="0.0"/>
+    </radialGradient>
+
+    <!-- Golden Install Arrow -->
+    <linearGradient id="arrowGrad" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#FFE584"/>
+      <stop offset="52%" stop-color="#FBC02D"/>
+      <stop offset="100%" stop-color="#E09112"/>
+    </linearGradient>
+
+    <!-- Glossy Sapphire Drive Base -->
+    <linearGradient id="driveTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#69A7DE"/>
+      <stop offset="55%" stop-color="#3572B4"/>
+      <stop offset="100%" stop-color="#1F518F"/>
+    </linearGradient>
+
+    <linearGradient id="driveFront" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1B4D8A"/>
+      <stop offset="100%" stop-color="#0D2C57"/>
+    </linearGradient>
+
+    <linearGradient id="slotGlow" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#081C38"/>
+      <stop offset="30%" stop-color="#755618"/>
+      <stop offset="50%" stop-color="#FFD966"/>
+      <stop offset="70%" stop-color="#755618"/>
+      <stop offset="100%" stop-color="#081C38"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded Squircle Container -->
+  <rect x="24" y="24" width="464" height="464" rx="106" fill="url(#bgSky)" stroke="url(#squircleStroke)" stroke-width="8"/>
+  <rect x="30" y="30" width="452" height="452" rx="100" fill="none" stroke="#FFFFFF" stroke-opacity="0.7" stroke-width="4"/>
+
+  <!-- Subtle Horizon Arc & Warm Center Radiance -->
+  <path d="M 32,378 Q 256,336 480,378 L 480,388 Q 480,480 388,480 L 124,480 Q 32,480 32,388 Z" fill="#B5D8F7" fill-opacity="0.45"/>
+  <circle cx="256" cy="240" r="176" fill="url(#warmCenterGlow)"/>
+
+  <!-- Glossy Sapphire-Blue Drive Unit -->
+  <g>
+    <!-- Soft Drop Shadow -->
+    <ellipse cx="256" cy="422" rx="154" ry="14" fill="#0B2A52" fill-opacity="0.22"/>
+    <!-- Drive Top Surface -->
+    <path d="M 154,328 L 358,328 Q 374,328 384,341 L 408,370 Q 414,378 402,382 L 110,382 Q 98,378 104,370 L 128,341 Q 138,328 154,328 Z"
+          fill="url(#driveTop)" stroke="#164278" stroke-width="4"/>
+    <!-- Top Specular Edge -->
+    <path d="M 156,334 L 356,334" stroke="#B7DCFF" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round"/>
+    <!-- Drive Front Face -->
+    <rect x="104" y="372" width="304" height="44" rx="12" fill="url(#driveFront)" stroke="#0B2549" stroke-width="4"/>
+    <!-- Drive Slot with Warm Glow -->
+    <rect x="128" y="390" width="214" height="10" rx="5" fill="#071A36"/>
+    <rect x="148" y="392" width="174" height="6" rx="3" fill="url(#slotGlow)"/>
+    <!-- Golden Power/Activity Indicator -->
+    <rect x="358" y="388" width="28" height="14" rx="7" fill="#FFCE4E" stroke="#C97E0A" stroke-width="2"/>
+  </g>
+
+  <!-- Poiema Ribbon Emblem (scaled cleanly into upper-center) -->
+  <g transform="translate(52, 6) scale(0.76)">
+    <!-- Blue Ribbon Bowl -->
+    <path d="M 118,306
+             C 116,212 196,148 302,148
+             C 406,148 476,198 476,262
+             C 476,324 404,368 308,368
+             C 246,368 196,348 164,310
+             L 194,270
+             C 224,298 264,312 310,312
+             C 382,312 432,286 432,254
+             C 432,216 378,188 300,188
+             C 218,188 152,232 118,306 Z"
+          fill="url(#bowlGrad)"/>
+
+    <!-- Golden-Amber Stem -->
+    <path d="M 272,246
+             C 226,286 202,336 178,386
+             C 156,430 108,450 56,434
+             C 44,430 34,422 28,414
+             C 54,412 74,392 94,356
+             C 126,296 168,244 272,246 Z"
+          fill="url(#stemGrad)"/>
+
+    <!-- Glowing Four-Point Star -->
+    <circle cx="326" cy="248" r="56" fill="url(#starGlow)"/>
+    <path d="M 326,192
+             L 330,244
+             L 382,248
+             L 330,252
+             L 326,304
+             L 322,252
+             L 270,248
+             L 322,244 Z"
+          fill="#FFFFFF"/>
+  </g>
+
+  <!-- Bold Golden Downward Install Arrow -->
+  <path d="M 232,228
+           L 280,228
+           L 280,294
+           L 304,294
+           C 310,294 313,301 309,306
+           L 262,354
+           C 258,358 254,358 250,354
+           L 203,306
+           C 199,301 202,294 208,294
+           L 232,294 Z"
+        fill="url(#arrowGrad)" stroke="#C67B09" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Inner Arrow Specular Highlight -->
+  <path d="M 244,238 L 268,238 L 268,298 L 244,298 Z" fill="#FFF4BD" fill-opacity="0.45"/>
+</svg>

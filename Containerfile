@@ -105,8 +105,8 @@ RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
 # Project Poiema post-login splash screen
 COPY files/usr/share/poiema/splash /usr/share/poiema/splash
 
-# Brand COSMIC Greeter login screen background
-COPY files/var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all /var/lib/cosmic-greeter/.config/cosmic/com.system76.CosmicBackground/v1/all
+# Brand COSMIC Greeter login screen background (shared + COSMIC 1.12 Dark/Light)
+COPY files/var/lib/cosmic-greeter/.config/cosmic /var/lib/cosmic-greeter/.config/cosmic
 RUN chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config
 
 # Retain Plymouth splash until greetd/cosmic-greeter takes over

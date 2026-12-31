@@ -7,3 +7,4 @@ Icon=poiema-welcome
 Terminal=false
 X-GNOME-Autostart-enabled=true
 OnlyShowIn=COSMIC;GNOME;KDE;XFCE;
+StartupWMClass=org.projectpoiema.LiveWelcome

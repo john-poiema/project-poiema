@@ -2,7 +2,8 @@
 Name=Welcome to Project Poiema
 Comment=First-login setup guide
 Exec=/usr/bin/poiema-welcome --autostart
-Icon=poiema-launcher
+Icon=poiema-welcome
 Terminal=false
 Type=Application
 X-GNOME-Autostart-enabled=true
+StartupWMClass=org.projectpoiema.Welcome
