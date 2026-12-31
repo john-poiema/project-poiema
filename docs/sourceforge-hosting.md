@@ -1,0 +1,93 @@
+# SourceForge Single-File ISO Hosting
+
+GitHub Releases limits individual files to 2 GiB, so Project Poiema's ~3.25 GiB live ISO is split into parts on GitHub Releases. To give everyday users a **single, ready-to-flash `.iso` download** with zero reassembly, Project Poiema can automatically publish the unsplit ISO, SHA-256 checksum, and a rendered `README.md` to SourceForge:
+
+- **Project page**: https://sourceforge.net/p/project-poiema
+- **Files browser**: https://sourceforge.net/projects/project-poiema/files/
+
+## One-Time Setup
+
+### 1. Create a dedicated SSH keypair for GitHub Actions
+
+On your computer, generate a passphrase-free Ed25519 deploy key specifically for SourceForge releases:
+
+```bash
+ssh-keygen -t ed25519 -C "github-actions-project-poiema-sourceforge" -f ~/.ssh/poiema_sourceforge -N ""
+```
+
+This creates:
+- **Public key**: `~/.ssh/poiema_sourceforge.pub` (upload to SourceForge)
+- **Private key**: `~/.ssh/poiema_sourceforge` (save in GitHub Secrets)
+
+### 2. Add the public key to SourceForge
+
+1. Sign in to SourceForge and go to **Account Settings → SSH Settings** (https://sourceforge.net/auth/shell_services).
+2. Paste the contents of `~/.ssh/poiema_sourceforge.pub` into **SSH Public Keys** and save.
+3. *(Optional)* On your SourceForge **Account Settings** page, click **Generate** under **Releases API Key** if you want GitHub Actions to automatically mark each new ISO as the green **Default Download** button.
+
+### 3. Add GitHub Actions repository secrets
+
+In GitHub, open **john-poiema/project-poiema → Settings → Secrets and variables → Actions → New repository secret**, and add:
+
+| Secret | Required | Value |
+| --- | --- | --- |
+| `SF_USERNAME` | Yes | Your SourceForge username |
+| `SF_SSH_KEY` | Yes | Full contents of `~/.ssh/poiema_sourceforge` (including `-----BEGIN OPENSSH PRIVATE KEY-----` and `-----END OPENSSH PRIVATE KEY-----`) |
+| `SF_API_KEY` | Optional | Your SourceForge Releases API Key (auto-updates the Default Download button) |
+
+## Publishing Existing & Future Releases
+
+### Publish `alpha-4` (already built) right now
+1. Open **Actions → Publish ISO to SourceForge** (`.github/workflows/publish-sourceforge.yml`).
+2. Click **Run workflow**, keep `release_tag = alpha-4`, and run.
+3. In ~2 minutes it downloads the `alpha-4` split parts from GitHub Releases, reassembles and verifies the SHA-256 checksum, and uploads `project-poiema-alpha-4.iso`, `project-poiema-alpha-4.iso-CHECKSUM`, and `README.md` to `/home/frs/project/project-poiema/alpha-4/`.
+
+### Automatic publishing on all future releases
+**Actions → Build Live Installable ISO** (`.github/workflows/build-iso.yml`) now has `publish_sourceforge` enabled by default:
+- When `SF_USERNAME` and `SF_SSH_KEY` are configured, it uploads the single unsplit ISO to SourceForge before creating the GitHub Release and adds the direct single-file download link to the GitHub Release notes.
+- If the secrets are not configured yet, the SourceForge step logs a notice and skips gracefully without failing the GitHub Release.
+
+## Ready-to-Paste SourceForge Project Page Copy
+
+Paste these into SourceForge **Admin → Metadata** (`https://sourceforge.net/p/project-poiema/admin/overview`):
+
+### Short Summary
+```text
+An approachable, unbreakable Linux desktop built on Fedora COSMIC Atomic — calm, readable, and hard to break.
+```
+
+### Full Description
+```text
+Project Poiema (Create • Explore • Belong) is an approachable, immutable Linux desktop built on Fedora COSMIC Atomic (Fedora 45) for seniors, non-technical family members, and everyday users who just want their computer to work.
+
+Poiema takes its name from the Greek word for a work of craftsmanship: calm, readable, resilient, and designed around real people rather than sysadmins.
+
+Key Highlights:
+- Unbreakable by design: Atomic image-based updates with Greenboot automatic rollbacks (rolls back automatically after 3 failed boots with a calm recovery notice) and enforced Cosign cryptographic signature verification.
+- Four switchable desktop layouts: Flagship Easy Read layout (large labeled favorites bar, weather with optional manual town picker, high contrast), plus familiar Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) presets.
+- Contrast-aware theming: Automatically adapts panel text and scrim contrast against your wallpaper for WCAG AA/AAA readability.
+- Plain-English software & setup: Guided Welcome app and native Rust + GTK4 Poiema App Hub for everyday Flatpak apps and desktop WebApps — no terminal required.
+- Live + Installable USB ISO: Try the full COSMIC desktop safely from USB, then install with the guided Anaconda installer (Btrfs zstd compression, dual-boot EFI safe).
+
+Source code, documentation, and issue tracker:
+https://github.com/john-poiema/project-poiema
+```
+
+### Features List (one per line in SourceForge Admin)
+```text
+Immutable Fedora COSMIC Atomic base with Greenboot automatic rollbacks
+Enforced Cosign cryptographic verification for all OS installs and updates
+Easy Read flagship layout designed for seniors and low-vision users
+Switchable Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) layouts
+Automatic WCAG AA/AAA contrast-aware wallpaper theming
+Plain-English Poiema App Hub for Flatpak apps and WebApps
+Guided first-run Welcome app with online account and backup setup
+UEFI Live + Installable USB ISO with Btrfs zstd compression and dual-boot safety
+```
+
+### Suggested Metadata Fields
+- **Homepage / Project Website**: `https://github.com/john-poiema/project-poiema`
+- **License**: `Apache License V2.0`
+- **Categories**: `Desktop Environment`, `Operating Systems`, `Linux`
+- **Intended Audience**: `End Users/Desktop`
+- **Development Status**: `3 - Alpha`

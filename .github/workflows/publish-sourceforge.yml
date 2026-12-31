@@ -1,0 +1,114 @@
+name: Publish ISO to SourceForge
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub Release tag to reassemble and publish to SourceForge (e.g., alpha-4)"
+        required: true
+        default: "alpha-4"
+        type: string
+      set_default:
+        description: "Set uploaded ISO as the default SourceForge download (requires optional SF_API_KEY secret)"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish-sourceforge:
+    name: Reassemble & publish ISO to SourceForge
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Validate SourceForge secrets
+        env:
+          SF_USERNAME: ${{ secrets.SF_USERNAME }}
+          SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SF_USERNAME}" || -z "${SF_SSH_KEY}" ]]; then
+            echo "::error::Missing SF_USERNAME or SF_SSH_KEY repository secrets. Add them under Settings -> Secrets and variables -> Actions (see docs/sourceforge-hosting.md)."
+            exit 1
+          fi
+
+      - name: Ensure rsync is installed
+        run: |
+          set -euo pipefail
+          if ! command -v rsync >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends rsync
+          fi
+
+      - name: Download release assets from GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded output
+          gh release download "${RELEASE_TAG}" --dir downloaded
+          ls -lh downloaded/
+
+      - name: Reassemble and verify single ISO
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ISO_NAME="project-poiema-${RELEASE_TAG}.iso"
+          CHECKSUM_NAME="${ISO_NAME}-CHECKSUM"
+
+          if [[ ! -f "downloaded/${CHECKSUM_NAME}" ]]; then
+            echo "::error::Expected checksum file downloaded/${CHECKSUM_NAME} not found in release ${RELEASE_TAG}."
+            exit 1
+          fi
+
+          cp "downloaded/${CHECKSUM_NAME}" "output/${CHECKSUM_NAME}"
+
+          if [[ -f "downloaded/${ISO_NAME}" ]]; then
+            mv "downloaded/${ISO_NAME}" "output/${ISO_NAME}"
+          elif compgen -G "downloaded/${ISO_NAME}.part-*" >/dev/null; then
+            echo "Reassembling split parts into output/${ISO_NAME}..."
+            cat downloaded/"${ISO_NAME}".part-* > "output/${ISO_NAME}"
+            rm -f downloaded/"${ISO_NAME}".part-*
+          else
+            echo "::error::Neither ${ISO_NAME} nor ${ISO_NAME}.part-* found in release ${RELEASE_TAG}."
+            exit 1
+          fi
+
+          (cd output && sha256sum -c "${CHECKSUM_NAME}")
+          ls -lh output/
+
+      - name: Upload single ISO and Files README to SourceForge
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          SET_DEFAULT: ${{ inputs.set_default }}
+          SF_USERNAME: ${{ secrets.SF_USERNAME }}
+          SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
+          SF_API_KEY: ${{ secrets.SF_API_KEY }}
+        run: |
+          set -euo pipefail
+          ISO_NAME="project-poiema-${RELEASE_TAG}.iso"
+          EXTRA_ARGS=()
+          if [[ "${SET_DEFAULT}" == "true" ]]; then
+            EXTRA_ARGS+=(--set-default)
+          fi
+
+          ./iso/publish-sourceforge.sh \
+            --iso "output/${ISO_NAME}" \
+            --checksum "output/${ISO_NAME}-CHECKSUM" \
+            --release-tag "${RELEASE_TAG}" \
+            --image-ref "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/project-poiema:latest" \
+            "${EXTRA_ARGS[@]}"
+
+          {
+            echo "## SourceForge Single-File ISO Published"
+            echo ""
+            echo "- **Release**: \`${RELEASE_TAG}\`"
+            echo "- **Direct Download**: https://sourceforge.net/projects/project-poiema/files/${RELEASE_TAG}/${ISO_NAME}/download"
+            echo "- **Files Folder**: https://sourceforge.net/projects/project-poiema/files/${RELEASE_TAG}/"
+          } >> "${GITHUB_STEP_SUMMARY}"
