@@ -191,6 +191,19 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
         self.assertIn("com.system76.CosmicBackground.Light", build_sh)
         self.assertIn("com.system76.CosmicBackground.Dark", build_sh)
+        self.assertIn("rm -rf /usr/share/backgrounds/cosmic/*", build_sh)
+
+        wp_dir = REPO_ROOT / "system_files" / "usr" / "share" / "backgrounds" / "poiema"
+        for fname in (
+            "8cec96f2.jpeg",
+            "9e0da3dc.jpeg",
+            "poiema-silk-light.jpg",
+            "poiema-silk-dark.jpg",
+            "poiema-dawn-light.jpg",
+            "poiema-dusk-dark.jpg",
+        ):
+            self.assertTrue((wp_dir / fname).is_file(), f"Missing Poiema wallpaper: {fname}")
+            self.assertIn(fname, build_sh)
 
 
 if __name__ == "__main__":
