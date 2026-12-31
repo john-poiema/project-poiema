@@ -9,9 +9,9 @@ on:
         default: "latest"
         type: string
       release_tag:
-        description: "New GitHub Release tag to create (e.g., alpha-3)"
+        description: "New GitHub Release tag to create (e.g., alpha-5)"
         required: true
-        default: "alpha-3"
+        default: "alpha-5"
         type: string
       offline_payload:
         description: "Embed full OS payload in ISO for offline installs (larger ISO)"
@@ -20,6 +20,11 @@ on:
         type: boolean
       publish_release:
         description: "Upload ISO to a GitHub Release"
+        required: false
+        default: true
+        type: boolean
+      publish_sourceforge:
+        description: "Upload single unsplit ISO to SourceForge Files (requires SF_USERNAME & SF_SSH_KEY secrets)"
         required: false
         default: true
         type: boolean
@@ -125,12 +130,53 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+      - name: Upload single ISO to SourceForge (if configured)
+        id: sourceforge
+        if: inputs.publish_sourceforge == true
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          DRAFT_ONLY: ${{ inputs.draft_only }}
+          SF_USERNAME: ${{ secrets.SF_USERNAME }}
+          SF_SSH_KEY: ${{ secrets.SF_SSH_KEY }}
+          SF_API_KEY: ${{ secrets.SF_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${SF_USERNAME}" || -z "${SF_SSH_KEY}" ]]; then
+            echo "::notice::SF_USERNAME or SF_SSH_KEY not configured; skipping SourceForge single-ISO upload (see docs/sourceforge-hosting.md)."
+            echo "uploaded=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if ! command -v rsync >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends rsync
+          fi
+
+          ISO_NAME="project-poiema-${RELEASE_TAG}.iso"
+          EXTRA_ARGS=()
+          if [[ "${DRAFT_ONLY}" != "true" ]]; then
+            EXTRA_ARGS+=(--set-default)
+          fi
+
+          ./iso/publish-sourceforge.sh \
+            --iso "output/${ISO_NAME}" \
+            --checksum "output/${ISO_NAME}-CHECKSUM" \
+            --release-tag "${RELEASE_TAG}" \
+            --image-ref "${IMAGE_REF}:${IMAGE_TAG}" \
+            "${EXTRA_ARGS[@]}"
+
+          echo "uploaded=true" >> "${GITHUB_OUTPUT}"
+          echo "download_url=https://sourceforge.net/projects/project-poiema/files/${RELEASE_TAG}/${ISO_NAME}/download" >> "${GITHUB_OUTPUT}"
+
       - name: Prepare Release Assets (split if over 1.9 GiB and verify checksum)
         if: inputs.publish_release == true
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           IMAGE_TAG: ${{ inputs.image_tag }}
           OFFLINE_PAYLOAD: ${{ inputs.offline_payload }}
+          SF_UPLOADED: ${{ steps.sourceforge.outputs.uploaded }}
+          SF_DOWNLOAD_URL: ${{ steps.sourceforge.outputs.download_url }}
         run: |
           set -euo pipefail
           mkdir -p release_assets
@@ -148,6 +194,12 @@ jobs:
             INSTALL_NOTE="Offline-capable installer (no internet required during installation)."
           else
             INSTALL_NOTE="Connect to Wi-Fi or Ethernet in the live desktop before starting installation (downloads the clean \`${IMAGE_REF}:${IMAGE_TAG}\` image during install)."
+          fi
+
+          SF_SECTION=""
+          if [[ "${SF_UPLOADED}" == "true" && -n "${SF_DOWNLOAD_URL}" ]]; then
+            printf -v SF_SECTION '### Direct Single-File Download (Recommended)\nDownload the complete, ready-to-flash `%s` (%s) in one click from SourceForge (no file reassembly needed):\n- **Single ISO**: [%s](%s)\n- **Verify SHA-256**: `%s`\n\n' \
+              "${ISO_NAME}" "${HUMAN_SIZE}" "${ISO_NAME}" "${SF_DOWNLOAD_URL}" "${EXPECTED_SHA}"
           fi
 
           if [[ "${FILE_SIZE}" -gt "${MAX_BYTES}" ]]; then
@@ -192,17 +244,17 @@ jobs:
           ## Project Poiema ${RELEASE_TAG} — Live Installable ISO
 
           - **Image source**: \`${IMAGE_REF}:${IMAGE_TAG}\`
-          - **ISO size**: ${HUMAN_SIZE} (split into 1.9 GiB parts for GitHub Releases)
+          - **ISO size**: ${HUMAN_SIZE} (split into 1.9 GiB parts on GitHub Releases)
           - **SHA-256**: \`${EXPECTED_SHA}\`
           - **Installation mode**: ${INSTALL_NOTE}
 
-          ### What's included
+          ${SF_SECTION}### What's included
           - Live **COSMIC** desktop session so you can try Project Poiema safely from USB before installing
           - Guided **Install Project Poiema** launcher and Anaconda installer (Btrfs with zstd compression)
           - Clean installed system — the live USB session user (\`liveuser\`) and autologin are isolated to the ISO and never installed onto your computer
 
-          ### Download & Reassemble
-          Download all \`${ISO_NAME}.part-*\` files and \`${ISO_NAME}-CHECKSUM\` into the same folder, then reassemble:
+          ### GitHub Mirror (Download & Reassemble)
+          If you download the split parts attached below instead of the single ISO, download all \`${ISO_NAME}.part-*\` files and \`${ISO_NAME}-CHECKSUM\` into the same folder, then reassemble:
 
           **Linux / macOS:**
           \`\`\`bash
@@ -230,7 +282,7 @@ jobs:
           - **SHA-256**: \`${EXPECTED_SHA}\`
           - **Installation mode**: ${INSTALL_NOTE}
 
-          ### What's included
+          ${SF_SECTION}### What's included
           - Live **COSMIC** desktop session so you can try Project Poiema safely from USB before installing
           - Guided **Install Project Poiema** launcher and Anaconda installer (Btrfs with zstd compression)
           - Clean installed system — the live USB session user (\`liveuser\`) and autologin are isolated to the ISO and never installed onto your computer
