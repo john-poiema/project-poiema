@@ -37,10 +37,10 @@ In GitHub, open **john-poiema/project-poiema → Settings → Secrets and variab
 
 ## Publishing Existing & Future Releases
 
-### Publish `alpha-4` (already built) right now
+### Re-publish an existing GitHub Release (e.g., `alpha-6`)
 1. Open **Actions → Publish ISO to SourceForge** (`.github/workflows/publish-sourceforge.yml`).
-2. Click **Run workflow**, keep `release_tag = alpha-4`, and run.
-3. In ~2 minutes it downloads the `alpha-4` split parts from GitHub Releases, reassembles and verifies the SHA-256 checksum, and uploads `project-poiema-alpha-4.iso`, `project-poiema-alpha-4.iso-CHECKSUM`, and `README.md` to `/home/frs/project/project-poiema/alpha-4/`.
+2. Click **Run workflow**, keep or set `release_tag = alpha-6`, and run.
+3. In ~2 minutes it downloads the `alpha-6` split parts from GitHub Releases, reassembles and verifies the SHA-256 checksum, and uploads `project-poiema-alpha-6.iso`, `project-poiema-alpha-6.iso-CHECKSUM`, and `README.md` to `/home/frs/project/project-poiema/alpha-6/`.
 
 ### Automatic publishing on all future releases
 **Actions → Build Live Installable ISO** (`.github/workflows/build-iso.yml`) now has `publish_sourceforge` enabled by default:
@@ -62,12 +62,12 @@ Project Poiema (Create • Explore • Belong) is an approachable, immutable Lin
 
 Poiema takes its name from the Greek word for a work of craftsmanship: calm, readable, resilient, and designed around real people rather than sysadmins.
 
-Key Highlights:
+Key Highlights (Alpha 6):
 - Unbreakable by design: Atomic image-based updates with Greenboot automatic rollbacks (rolls back automatically after 3 failed boots with a calm recovery notice) and enforced Cosign cryptographic signature verification.
 - Four switchable desktop layouts: Flagship Easy Read layout (large labeled favorites bar, weather with optional manual town picker, high contrast), plus familiar Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) presets.
-- Contrast-aware theming: Automatically adapts panel text and scrim contrast against your wallpaper for WCAG AA/AAA readability.
+- Curated wallpapers & contrast-aware theming: Handcrafted Project Poiema Light/Dark wallpapers paired with automatic WCAG AA/AAA panel contrast adjustment and a cohesive custom icon family.
 - Plain-English software & setup: Guided Welcome app and native Rust + GTK4 Poiema App Hub for everyday Flatpak apps and desktop WebApps — no terminal required.
-- Live + Installable USB ISO: Try the full COSMIC desktop safely from USB, then install with the guided Anaconda installer (Btrfs zstd compression, dual-boot EFI safe).
+- Boot-verified Live + Installable USB ISO: Try the full COSMIC desktop safely from USB, then install with the guided Anaconda installer (Btrfs zstd compression, dual-boot EFI safe).
 
 Source code, documentation, and issue tracker:
 https://github.com/john-poiema/project-poiema
@@ -79,10 +79,11 @@ Immutable Fedora COSMIC Atomic base with Greenboot automatic rollbacks
 Enforced Cosign cryptographic verification for all OS installs and updates
 Easy Read flagship layout designed for seniors and low-vision users
 Switchable Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) layouts
-Automatic WCAG AA/AAA contrast-aware wallpaper theming
+Curated Project Poiema Light/Dark wallpapers with automatic WCAG AA/AAA contrast theming
+Unified custom icon set (Home, Welcome, Installer, App Hub, Layout Picker)
 Plain-English Poiema App Hub for Flatpak apps and WebApps
 Guided first-run Welcome app with online account and backup setup
-UEFI Live + Installable USB ISO with Btrfs zstd compression and dual-boot safety
+QEMU-verified UEFI Live + Installable USB ISO with Btrfs zstd compression and dual-boot safety
 ```
 
 ### Suggested Metadata Fields
