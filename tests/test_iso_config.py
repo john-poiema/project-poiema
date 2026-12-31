@@ -138,13 +138,31 @@ class TestPoiemaInstallableIso(unittest.TestCase):
         match = re.search(r"^\s*mksquashfs [^\n]+", joined, re.MULTILINE)
         self.assertIsNotNone(match)
         cmd = match.group(0)
+        self.assertNotIn(
+            "-all-root",
+            cmd,
+            "mksquashfs must NOT use -all-root (would reset /home/liveuser and /var/lib/cosmic-greeter to root:root)",
+        )
         zstd_idx = cmd.index("-comp zstd")
         exclude_idx = cmd.index("-e sysroot ostree")
         self.assertLess(zstd_idx, exclude_idx, "mksquashfs `-e` must come after `-comp zstd` (titanoboa#147)")
         self.assertIn("implantisomd5", text)
 
+    def test_build_live_patches_cosmic_greeter_toml_with_start_cosmic(self):
+        text = ISO_BUILD_LIVE.read_text(encoding="utf-8")
+        non_comment = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("/etc/greetd/cosmic-greeter.toml", non_comment)
+        self.assertNotIn("/etc/greetd/config.toml", non_comment, "Fedora cosmic-greeter.service reads cosmic-greeter.toml, not config.toml")
+        self.assertIn('command = "start-cosmic"', non_comment)
+        self.assertIn('user = "liveuser"', non_comment)
+        self.assertNotIn('command = "cosmic-greeter"', non_comment, "greetd needs cosmic-greeter-start (compositor wrapper), not raw cosmic-greeter")
+        self.assertIn("ConditionVirtualization=vm", non_comment)
+        self.assertIn("POIEMA_LIVE_SMOKE_PASS", non_comment)
+
     def test_shell_scripts_pass_bash_syntax_check(self):
-        for script in (ISO_BUILD_LIVE, ISO_ASSEMBLE):
+        smoke_live = REPO_ROOT / "tests" / "qemu-smoke-live-iso.sh"
+        self.assertTrue(smoke_live.is_file())
+        for script in (ISO_BUILD_LIVE, ISO_ASSEMBLE, smoke_live):
             result = subprocess.run(
                 ["bash", "-n", str(script)],
                 capture_output=True,
@@ -193,6 +211,14 @@ class TestPoiemaInstallableIso(unittest.TestCase):
         check_idx = next(i for i, n in enumerate(step_names) if "immutable" in n.lower())
         build_idx = next(i for i, n in enumerate(step_names) if "live iso container layer" in n.lower())
         self.assertLess(check_idx, build_idx)
+
+        # Live ISO QEMU smoke test must run after assembling and before uploading to SourceForge / GitHub
+        assemble_idx = next(i for i, n in enumerate(step_names) if "Assemble zstd-compressed Live ISO" in n)
+        smoke_idx = next(i for i, n in enumerate(step_names) if "Smoke-boot Live ISO in headless UEFI QEMU" in n)
+        sf_idx = next(i for i, s in enumerate(steps) if s.get("id") == "sourceforge")
+        self.assertLess(assemble_idx, smoke_idx)
+        self.assertLess(smoke_idx, sf_idx)
+        self.assertIn("./tests/qemu-smoke-live-iso.sh", steps[smoke_idx]["run"])
 
         # Draft creation must precede publish step
         draft_step = next(s for s in steps if s.get("uses", "").startswith("softprops/action-gh-release"))

@@ -30,8 +30,9 @@ assemble_inside_container() {
 
   # Compress live rootfs with zstd level 15 (fast CI builds, near-optimal ratio);
   # `-e` MUST be last so mksquashfs honors `-comp zstd` rather than swallowing flags.
+  # Do NOT pass `-all-root`: liveuser (/home/liveuser), cosmic-greeter (/var/lib/cosmic-greeter),
+  # polkitd, and dbus must keep their real UID/GID ownership or the Wayland session fails to start.
   mksquashfs /rootfs /work/iso-root/LiveOS/squashfs.img \
-    -all-root \
     -noappend \
     -comp zstd \
     -Xcompression-level 15 \
