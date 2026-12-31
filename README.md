@@ -6,7 +6,7 @@ Project Poiema is a Linux desktop built for people who just want their computer 
 
 Poiema takes its name from the Greek *poiema* — a thing made, a work of craftsmanship. The goal is a computer that feels made *for* its owner: calm, readable, resilient, and hard to break.
 
-> **Status: Alpha 4 — Live Installable ISO with automatic rollbacks & verified updates.** You can try Project Poiema from a live USB and install it with a guided graphical installer via the [`alpha-4` pre-release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-4). Expect active development and rough edges as we test across real hardware.
+> **Status: Alpha 5 — Boot-verified single-file Live Installable ISO available.** Download the ready-to-flash single `.iso` directly from [**SourceForge**](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso/download) or view release notes and checksums on the [`alpha-5` GitHub pre-release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-5). Expect active development as we expand real-hardware testing.
 
 ## Why Poiema?
 
@@ -27,12 +27,12 @@ Poiema is a custom image built on **Fedora COSMIC Atomic (Fedora 45)**, using th
 
 Because the system is image-based, a Poiema machine is never in a half-updated state, and support is simple: if a bad update ever slips through, Greenboot recovers automatically — and picking the previous version in the boot menu is always there as a safety net.
 
-## What's in Alpha 4 today
+## What's in Alpha 5 today
 
-- **Live + Installable ISO** — boot into a full live COSMIC desktop from USB to try Project Poiema safely without touching your hard drive, then install via the calm **Poiema Live Welcome** launcher and guided Anaconda installer (Btrfs with zstd compression). Live-session conveniences (`liveuser`, autologin, installer packages) are strictly isolated to the ISO layer and never leak onto installed systems, and existing `EFI/fedora` dual-boot entries are preserved safely. See [docs/installable-iso.md](docs/installable-iso.md).
+- **Boot-verified single-file Live + Installable ISO** — download one ready-to-flash `.iso` directly from SourceForge (no file reassembly needed) to boot into a full live COSMIC desktop from USB, try Project Poiema safely without touching your hard drive, and install via the calm **Poiema Live Welcome** launcher and guided Anaconda installer (Btrfs with zstd compression). Live-session conveniences (`liveuser`, autologin, installer packages) are strictly isolated to the ISO layer and never leak onto installed systems, existing `EFI/fedora` dual-boot entries are preserved safely, and every ISO release is verified end-to-end in KVM UEFI QEMU (including desktop rendering) before publishing. See [docs/installable-iso.md](docs/installable-iso.md) and [docs/sourceforge-hosting.md](docs/sourceforge-hosting.md).
 - **Automatic rollbacks with Greenboot** — an offline-safe greeter health check verifies `cosmic-greeter` / `greetd` reaches an active state on installed systems, automatically rolling back after 3 failed boots (`GREENBOOT_MAX_BOOT_ATTEMPTS=3`) and showing a calm one-time recovery notice (`poiema-rollback-notify`) on the next login.
 - **Cryptographically verified updates (Cosign)** — ships `cosign.pub` and `/etc/containers/policy.json` by default so both Anaconda installations (`bootc switch --enforce-container-sigpolicy`) and ongoing `bootc` upgrades verify signatures automatically.
-- **Boot-tested CI promotion** — every push to `main` and scheduled daily build runs the test suite, builds a `:candidate` image, verifies its Cosign signature, boots it in headless UEFI QEMU, and promotes `:latest` only after a clean boot.
+- **Boot-tested CI promotion** — every push to `main` and scheduled daily build runs the test suite, builds a `:candidate` image, verifies its Cosign signature, boots it in headless UEFI QEMU, and promotes `:latest` only after a clean boot. Live ISO builds also run their own UEFI QEMU desktop-render gate before uploading.
 - **Branded boot-to-desktop experience** — custom Plymouth boot splash, COSMIC Greeter login screen, and post-login welcome splash, with visible OS references rebranded to Project Poiema throughout.
 - **Four desktop layouts**, switchable anytime with the built-in **Poiema Desktop Layout** picker:
   - **Easy Read** — the flagship, and Poiema's own interface rather than a panel arrangement: a light, frosted, full-width bar (autostarted on first login) with large, clearly labeled favorites that stay in sync with your pinned apps, a weather readout with an optional manual town picker (and clear notice when auto-location uses `ipwho.is`), and a floating status pill for network, sound, and battery. Designed from scratch for seniors and low-vision users — big targets, high contrast, nothing hidden in menus.
@@ -51,19 +51,20 @@ Because the system is image-based, a Poiema machine is never in a half-updated s
 
 ## Roadmap
 
-### Shipped in Alpha 1–4
+### Shipped in Alpha 1–5
 - [x] **Welcome / first-run app** — guided setup in plain English (`poiema-welcome`) with layout, display comfort, accounts, apps, and backup guidance.
 - [x] **Plain-English software store** — native Rust + GTK4 **Poiema App Hub** (`poiema-app-hub`) with everyday app categories and a website-to-WebApp creator.
 - [x] **Gentle update notifications** — quiet notification when a staged update is ready for your next reboot (`poiema-update-notify`).
 - [x] **Contrast-aware theming** — automatic WCAG AA/AAA readability enforcement behind panels and bars (`poiema-contrast`).
-- [x] **Live + Installable ISO** — zstd-compressed UEFI live ISO with isolated `liveuser` session, **Poiema Live Welcome**, dual-boot EFI safety, and guided Anaconda installation (`alpha-3`, refined in `alpha-4`).
+- [x] **Live + Installable ISO** — zstd-compressed UEFI live ISO with isolated `liveuser` session, **Poiema Live Welcome**, dual-boot EFI safety, and guided Anaconda installation (`alpha-3`, boot-verified and fixed in `alpha-5`).
 - [x] **Enforced Cosign image trust** — ships `cosign.pub` and container signature policy by default so every `bootc` install and upgrade is cryptographically verified (`alpha-4`).
-- [x] **Automated UEFI QEMU boot smoke tests & gated promotion in CI** — every build runs unit tests and boots in headless UEFI QEMU before promoting `:latest` (`alpha-4`).
+- [x] **Automated UEFI QEMU boot smoke tests in CI** — gates both installed-image `:latest` promotion (`alpha-4`) and Live ISO desktop rendering (`alpha-5`).
 - [x] **Automatic rollbacks with Greenboot** — offline-safe greeter health check rolls back automatically after 3 failed boots and shows a calm recovery notice (`alpha-4`).
+- [x] **Single-file ISO hosting** — automated single unsplit `.iso` publishing to SourceForge (`alpha-5`), eliminating manual split-file reassembly.
 
 ### What's ahead (Beta & 1.0)
-- [ ] **Real-hardware install & boot testing** — validate the `alpha-4` live ISO, dual-boot preservation, and Greenboot rollback behavior across UEFI laptops, older PCs, common Wi-Fi chipsets, and Intel/AMD/NVIDIA GPUs.
-- [ ] **Single-file ISO hosting & offline installs** — add direct CDN/object-storage hosting (no manual split-file reassembly) and publish tested offline-payload ISOs that don't require internet during installation.
+- [ ] **Real-hardware install & boot testing** — validate the `alpha-5` live ISO, dual-boot preservation, and Greenboot rollback behavior across UEFI laptops, older PCs, common Wi-Fi chipsets, and Intel/AMD/NVIDIA GPUs.
+- [ ] **Tested offline-payload ISOs** — publish full offline-capable ISOs that can install without an internet connection.
 - [ ] **Secure Boot polish** — streamline UEFI Secure Boot compatibility alongside our enforced Cosign image verification.
 - [ ] **Interactive calm update card** — upgrade the staged-update notification into a friendly card with "Restart When Ready" and clear rollback reassurance.
 - [ ] **Expanded accessibility & family support polish** — one-click text scaling / high-contrast presets in Welcome, simpler printer and Wi-Fi troubleshooting, and smoother backup/restore flows.
@@ -72,16 +73,17 @@ Because the system is image-based, a Poiema machine is never in a half-updated s
 
 ### Option 1: Try or Install from USB (Recommended)
 
-Download the latest Live Installable ISO from the [**Project Poiema Releases**](https://github.com/john-poiema/project-poiema/releases) page (latest: [`alpha-4`](https://github.com/john-poiema/project-poiema/releases/tag/alpha-4)):
+Download the single, ready-to-flash **`alpha-5`** Live Installable ISO directly from SourceForge (no file reassembly needed):
 
-1. Download the release assets (`project-poiema-alpha-4.iso.part-*`, `project-poiema-alpha-4.iso-CHECKSUM`, and `REASSEMBLE.txt`) into the same folder.
-2. Reassemble and verify the ISO (see `REASSEMBLE.txt` for Windows, macOS, and Linux commands):
+1. Download [**`project-poiema-alpha-5.iso`**](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso/download) (3.25 GiB) and optionally its [SHA-256 checksum](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso-CHECKSUM/download) from [SourceForge Files](https://sourceforge.net/projects/project-poiema/files/alpha-5/).
+2. *(Optional)* Verify the checksum:
    ```bash
-   cat project-poiema-alpha-4.iso.part-* > project-poiema-alpha-4.iso
-   sha256sum -c project-poiema-alpha-4.iso-CHECKSUM
+   sha256sum -c project-poiema-alpha-5.iso-CHECKSUM
    ```
-3. Write the ISO to an 8 GB+ USB drive using **Fedora Media Writer**, **balenaEtcher**, or **Rufus** (DD Image mode) and boot from USB.
+3. Write `project-poiema-alpha-5.iso` to an 8 GB+ USB drive using **Fedora Media Writer**, **balenaEtcher**, or **Rufus** (DD Image mode) and boot from USB.
 4. Try the desktop safely, connect to Wi-Fi or Ethernet, and click **Install Project Poiema** when you're ready.
+
+*(Prefer GitHub? Split-file mirror parts and checksums are also attached to the [`alpha-5` GitHub Release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-5).)*
 
 ### Option 2: Switch from an existing Fedora Atomic / bootc system
 
@@ -107,7 +109,7 @@ To build a bootable Live + Installable ISO (with the isolated `liveuser` session
 just build-live-iso
 ```
 
-See [docs/installable-iso.md](docs/installable-iso.md) for the two-layer ISO architecture, offline payload option, and GitHub Releases publishing flow, and [docs/contrast-aware-theming.md](docs/contrast-aware-theming.md) for contrast engine details.
+See [docs/installable-iso.md](docs/installable-iso.md) for the two-layer ISO architecture and offline payload option, [docs/sourceforge-hosting.md](docs/sourceforge-hosting.md) for single-file ISO hosting setup, and [docs/contrast-aware-theming.md](docs/contrast-aware-theming.md) for contrast engine details.
 
 ## Project principles
 
