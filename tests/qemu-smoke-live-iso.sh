@@ -197,17 +197,24 @@ START_TS="$(date +%s)"
 while true; do
   if grep -q 'POIEMA_LIVE_SMOKE_PASS' "${LOG}"; then
     ELAPSED="$(( $(date +%s) - START_TS ))"
-    echo "Live session markers passed in ${ELAPSED}s; waiting 8s for desktop render before screendump..."
-    sleep 8
-    SCREEN_INFO="$(capture_screenshot || true)"
-    echo "${SCREEN_INFO}"
+    echo "Live session markers passed in ${ELAPSED}s; polling screendump up to 30s for rendered desktop..."
+    SCREEN_INFO=""
+    COLORS=0
+    for _ in $(seq 1 6); do
+      sleep 5
+      SCREEN_INFO="$(capture_screenshot || true)"
+      echo "${SCREEN_INFO}"
+      COLORS="$(echo "${SCREEN_INFO}" | sed -n 's/.*UNIQUE_COLORS=\([0-9]*\).*/\1/p')"
+      if [[ -n "${COLORS}" && "${COLORS}" -ge "${MIN_COLORS}" ]]; then
+        break
+      fi
+    done
     cat "${LOG}"
-    COLORS="$(echo "${SCREEN_INFO}" | sed -n 's/.*UNIQUE_COLORS=\([0-9]*\).*/\1/p')"
-    if [[ -n "${COLORS}" && "${COLORS}" -lt "${MIN_COLORS}" ]]; then
-      echo "FAIL: Live desktop screen appears blank (only ${COLORS} unique colors < ${MIN_COLORS})." >&2
+    if [[ -z "${COLORS}" || "${COLORS}" -lt "${MIN_COLORS}" ]]; then
+      echo "FAIL: Live desktop screen appears blank (only ${COLORS:-0} unique colors < ${MIN_COLORS})." >&2
       exit 1
     fi
-    echo "PASS: Project Poiema Live ISO booted to a rendered COSMIC desktop in ${ELAPSED}s."
+    echo "PASS: Project Poiema Live ISO booted to a rendered COSMIC desktop (${COLORS} sampled colors) in ${ELAPSED}s."
     exit 0
   fi
 

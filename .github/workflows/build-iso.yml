@@ -132,11 +132,14 @@ jobs:
         run: |
           set -euo pipefail
           ISO_NAME="project-poiema-${RELEASE_TAG}.iso"
-          ./tests/qemu-smoke-live-iso.sh \
+          STATUS=0
+          sudo -E ./tests/qemu-smoke-live-iso.sh \
             --iso "output/${ISO_NAME}" \
             --log live-smoke-serial.log \
             --screenshot live-smoke-screen.png \
-            --timeout 300
+            --timeout 300 || STATUS=$?
+          sudo chown -R "$(id -u):$(id -g)" live-smoke-serial.log live-smoke-screen.* 2>/dev/null || true
+          exit "${STATUS}"
 
       - name: Upload Live ISO smoke-boot diagnostics
         if: always()

@@ -303,6 +303,21 @@ if systemctl list-unit-files cosmic-greeter-daemon.service >/dev/null 2>&1; then
   systemctl enable cosmic-greeter-daemon.service || true
 fi
 
+# Fedora 45 uses kmscon on virtual terminals, which can race with cosmic-greeter/cosmic-comp
+# for /dev/dri/card* DRM master on tty1 (Red Hat Bugzilla #2531653 / #2549227).
+systemctl mask kmsconvt@tty1.service || true
+
+# Ensure the configured COSMIC wallpaper path exists so cosmic-bg renders a wallpaper
+# instead of falling back to a flat gray background.
+if [[ ! -f /usr/share/backgrounds/poiema/poiema-day.png ]]; then
+  mkdir -p /usr/share/backgrounds/poiema
+  if [[ -f /usr/share/poiema/splash/splash-bg-4k.png ]]; then
+    ln -sf /usr/share/poiema/splash/splash-bg-4k.png /usr/share/backgrounds/poiema/poiema-day.png
+  elif [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
+    ln -sf /usr/share/backgrounds/poiema/8cec96f2.jpeg /usr/share/backgrounds/poiema/poiema-day.png
+  fi
+fi
+
 # VM-only diagnostic reporter for CI UEFI QEMU smoke-boot verification of the live ISO.
 # Guarded by ConditionVirtualization=vm so it never runs on bare-metal hardware.
 cat > /usr/libexec/poiema-live-boot-report <<'EOF'
@@ -335,9 +350,11 @@ if [[ "${GREETER_OWNER}" != "cosmic-greeter:cosmic-greeter" ]]; then
 fi
 
 SESSION_OK="false"
-for _ in $(seq 1 45); do
+for _ in $(seq 1 60); do
   GREETER_ACTIVE="$(systemctl is-active cosmic-greeter.service 2>/dev/null || true)"
-  if [[ "${GREETER_ACTIVE}" == "active" ]] && pgrep -u liveuser -x cosmic-comp >/dev/null 2>&1; then
+  if [[ "${GREETER_ACTIVE}" == "active" ]] \
+    && pgrep -u liveuser -x cosmic-comp >/dev/null 2>&1 \
+    && (pgrep -u liveuser -x cosmic-panel >/dev/null 2>&1 || pgrep -u liveuser -f poiema-live-welcome >/dev/null 2>&1); then
     sleep 5
     if [[ "$(systemctl is-active cosmic-greeter.service 2>/dev/null || true)" == "active" ]] \
       && pgrep -u liveuser -x cosmic-comp >/dev/null 2>&1; then
@@ -347,6 +364,9 @@ for _ in $(seq 1 45); do
   fi
   sleep 2
 done
+
+log "--- liveuser processes ---"
+ps -u liveuser -o pid,comm,args --no-headers > "${OUT}" 2>&1 || true
 
 if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" ]]; then
   log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp"
@@ -360,9 +380,9 @@ log "--- /etc/greetd/cosmic-greeter.toml ---"
 cat /etc/greetd/cosmic-greeter.toml > "${OUT}" 2>&1 || true
 log "--- loginctl list-sessions ---"
 loginctl list-sessions --no-pager > "${OUT}" 2>&1 || true
-log "--- processes (greetd/cosmic/liveuser) ---"
-ps -ef | grep -E 'greetd|cosmic|liveuser' | grep -v grep > "${OUT}" 2>&1 || true
-log "--- journalctl (cosmic-greeter & liveuser) ---"
+log "--- processes (greetd/cosmic/liveuser/kmscon) ---"
+ps -ef | grep -E 'greetd|cosmic|liveuser|kmscon|poiema' | grep -v grep > "${OUT}" 2>&1 || true
+log "--- journalctl (last 120 lines) ---"
 journalctl -b --no-pager -n 120 > "${OUT}" 2>&1 || true
 log "POIEMA_LIVE_SMOKE_DUMP_END"
 exit 1
