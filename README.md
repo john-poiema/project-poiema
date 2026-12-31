@@ -6,7 +6,7 @@ Project Poiema is a Linux desktop built for people who just want their computer 
 
 Poiema takes its name from the Greek *poiema* — a thing made, a work of craftsmanship. The goal is a computer that feels made *for* its owner: calm, readable, resilient, and hard to break.
 
-> **Status: Alpha 5 — Boot-verified single-file Live Installable ISO available.** Download the ready-to-flash single `.iso` directly from [**SourceForge**](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso/download) or view release notes and checksums on the [`alpha-5` GitHub pre-release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-5). Expect active development as we expand real-hardware testing.
+> **Status: Alpha 6 — Boot-verified single-file Live Installable ISO available.** Download the ready-to-flash single `.iso` directly from [**SourceForge**](https://sourceforge.net/projects/project-poiema/files/alpha-6/project-poiema-alpha-6.iso/download) or view release notes and checksums on the [`alpha-6` GitHub pre-release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-6). Expect active development as we expand real-hardware testing.
 
 ## Why Poiema?
 
@@ -27,22 +27,23 @@ Poiema is a custom image built on **Fedora COSMIC Atomic (Fedora 45)**, using th
 
 Because the system is image-based, a Poiema machine is never in a half-updated state, and support is simple: if a bad update ever slips through, Greenboot recovers automatically — and picking the previous version in the boot menu is always there as a safety net.
 
-## What's in Alpha 5 today
+## What's in Alpha 6 today
 
-- **Boot-verified single-file Live + Installable ISO** — download one ready-to-flash `.iso` directly from SourceForge (no file reassembly needed) to boot into a full live COSMIC desktop from USB, try Project Poiema safely without touching your hard drive, and install via the calm **Poiema Live Welcome** launcher and guided Anaconda installer (Btrfs with zstd compression). Live-session conveniences (`liveuser`, autologin, installer packages) are strictly isolated to the ISO layer and never leak onto installed systems, existing `EFI/fedora` dual-boot entries are preserved safely, and every ISO release is verified end-to-end in KVM UEFI QEMU (including desktop rendering) before publishing. See [docs/installable-iso.md](docs/installable-iso.md) and [docs/sourceforge-hosting.md](docs/sourceforge-hosting.md).
+- **Boot-verified single-file Live + Installable ISO** — download one ready-to-flash `.iso` directly from SourceForge (no file reassembly needed) to boot into a full live COSMIC desktop from USB, try Project Poiema safely without touching your hard drive, and install via the calm **Poiema Live Welcome** launcher and guided Anaconda installer (Btrfs with zstd compression). Live-session conveniences (`liveuser`, autologin, installer packages) are strictly isolated to the ISO layer and never leak onto installed systems, existing `EFI/fedora` dual-boot entries are preserved safely, and every ISO release is verified end-to-end in KVM UEFI QEMU (including desktop and Easy Read Bar rendering) before publishing. See [docs/installable-iso.md](docs/installable-iso.md) and [docs/sourceforge-hosting.md](docs/sourceforge-hosting.md).
+- **Unified visual identity & curated wallpapers** — cohesive glossy sky-blue squircle icons across **Poiema Home**, **Welcome**, **Install Project Poiema**, **Poiema App Hub**, and **Poiema Desktop Layout**, a clean dark silk COSMIC Greeter login screen, and a curated 6-wallpaper Project Poiema Light/Dark gallery (with stock COSMIC wallpapers removed and full COSMIC 1.12 per-mode Light/Dark wallpaper switching support).
 - **Automatic rollbacks with Greenboot** — an offline-safe greeter health check verifies `cosmic-greeter` / `greetd` reaches an active state on installed systems, automatically rolling back after 3 failed boots (`GREENBOOT_MAX_BOOT_ATTEMPTS=3`) and showing a calm one-time recovery notice (`poiema-rollback-notify`) on the next login.
 - **Cryptographically verified updates (Cosign)** — ships `cosign.pub` and `/etc/containers/policy.json` by default so both Anaconda installations (`bootc switch --enforce-container-sigpolicy`) and ongoing `bootc` upgrades verify signatures automatically.
 - **Boot-tested CI promotion** — every push to `main` and scheduled daily build runs the test suite, builds a `:candidate` image, verifies its Cosign signature, boots it in headless UEFI QEMU, and promotes `:latest` only after a clean boot. Live ISO builds also run their own UEFI QEMU desktop-render gate before uploading.
-- **Branded boot-to-desktop experience** — custom Plymouth boot splash, COSMIC Greeter login screen, and post-login welcome splash, with visible OS references rebranded to Project Poiema throughout.
+- **Branded boot-to-desktop experience** — custom Plymouth boot splash, matching silk-dark COSMIC Greeter login screen, and post-login welcome splash, with visible OS references rebranded to Project Poiema throughout.
 - **Four desktop layouts**, switchable anytime with the built-in **Poiema Desktop Layout** picker:
-  - **Easy Read** — the flagship, and Poiema's own interface rather than a panel arrangement: a light, frosted, full-width bar (autostarted on first login) with large, clearly labeled favorites that stay in sync with your pinned apps, a weather readout with an optional manual town picker (and clear notice when auto-location uses `ipwho.is`), and a floating status pill for network, sound, and battery. Designed from scratch for seniors and low-vision users — big targets, high contrast, nothing hidden in menus.
+  - **Easy Read** — the flagship, and Poiema's own interface rather than a panel arrangement: a light, frosted, full-width bar (autostarted on first login and in the live session, hardened for Fedora 45 / PyGObject 3.58) with large, clearly labeled favorites that stay in sync with your pinned apps, a weather readout with an optional manual town picker (and clear notice when auto-location uses `ipwho.is`), and a floating status pill for network, sound, and battery. Designed from scratch for seniors and low-vision users — big targets, high contrast, nothing hidden in menus.
   - **Breeze** — a familiar, centered, taskbar-style layout similar to Windows 11.
   - **Ember** — an alternative panel/dock similar to Ubuntu.
   - **Horizon** — an alternative panel/dock similar to macOS.
 
 - <img width="1920" height="996" alt="Project Poiema Easy Read desktop layout" src="https://github.com/user-attachments/assets/fd1dce87-edab-4056-b23f-facb8455748a" />
 
-- **Contrast-aware theme engine (`poiema-contrast`)** — automatically samples the active wallpaper behind the taskbar or panel and adapts typography, symbolic glyphs, and translucent scrim opacity to enforce WCAG AA/AAA readability without a continuous polling daemon. See [docs/contrast-aware-theming.md](docs/contrast-aware-theming.md).
+- **Contrast-aware theme engine (`poiema-contrast`)** — automatically samples the active Light/Dark wallpaper behind the taskbar or panel and adapts typography, symbolic glyphs, and translucent scrim opacity to enforce WCAG AA/AAA readability without a continuous polling daemon. See [docs/contrast-aware-theming.md](docs/contrast-aware-theming.md).
 - **Guided Welcome app (`poiema-welcome`) & Poiema Home (`poiema-home`)** — plain-English first-run setup for choosing a layout, tuning display comfort, connecting online accounts, installing everyday apps, and setting up optional file backups with Deja Dup.
 - **Poiema App Hub (`poiema-app-hub`)** — a native Rust + GTK4 plain-English software store where users can install everyday Flatpak apps by what they do and turn favorite websites into desktop WebApps.
 - **Online accounts & calendar sync** — built-in sign-in for Google, Microsoft / Outlook, and Nextcloud synced with the COSMIC panel calendar applet and GNOME Calendar.
@@ -51,19 +52,20 @@ Because the system is image-based, a Poiema machine is never in a half-updated s
 
 ## Roadmap
 
-### Shipped in Alpha 1–5
+### Shipped in Alpha 1–6
 - [x] **Welcome / first-run app** — guided setup in plain English (`poiema-welcome`) with layout, display comfort, accounts, apps, and backup guidance.
 - [x] **Plain-English software store** — native Rust + GTK4 **Poiema App Hub** (`poiema-app-hub`) with everyday app categories and a website-to-WebApp creator.
 - [x] **Gentle update notifications** — quiet notification when a staged update is ready for your next reboot (`poiema-update-notify`).
-- [x] **Contrast-aware theming** — automatic WCAG AA/AAA readability enforcement behind panels and bars (`poiema-contrast`).
-- [x] **Live + Installable ISO** — zstd-compressed UEFI live ISO with isolated `liveuser` session, **Poiema Live Welcome**, dual-boot EFI safety, and guided Anaconda installation (`alpha-3`, boot-verified and fixed in `alpha-5`).
+- [x] **Contrast-aware theming** — automatic WCAG AA/AAA readability enforcement behind panels and bars (`poiema-contrast`), updated for COSMIC 1.12 per-mode backgrounds (`alpha-6`).
+- [x] **Live + Installable ISO** — zstd-compressed UEFI live ISO with isolated `liveuser` session, **Poiema Live Welcome**, dual-boot EFI safety, and guided Anaconda installation (`alpha-3`, boot-verified in `alpha-5`, live Easy Read Bar & wallpaper switching fixed in `alpha-6`).
 - [x] **Enforced Cosign image trust** — ships `cosign.pub` and container signature policy by default so every `bootc` install and upgrade is cryptographically verified (`alpha-4`).
-- [x] **Automated UEFI QEMU boot smoke tests in CI** — gates both installed-image `:latest` promotion (`alpha-4`) and Live ISO desktop rendering (`alpha-5`).
+- [x] **Automated UEFI QEMU boot smoke tests in CI** — gates both installed-image `:latest` promotion (`alpha-4`) and Live ISO desktop + Easy Read Bar rendering (`alpha-5`/`alpha-6`).
 - [x] **Automatic rollbacks with Greenboot** — offline-safe greeter health check rolls back automatically after 3 failed boots and shows a calm recovery notice (`alpha-4`).
 - [x] **Single-file ISO hosting** — automated single unsplit `.iso` publishing to SourceForge (`alpha-5`), eliminating manual split-file reassembly.
+- [x] **Cohesive branding & curated wallpapers** — unified custom icons (Installer, App Hub, Layout Picker, Welcome dock mapping), silk-dark greeter background, and curated 6-wallpaper Light/Dark gallery with stock COSMIC wallpapers removed (`alpha-6`).
 
 ### What's ahead (Beta & 1.0)
-- [ ] **Real-hardware install & boot testing** — validate the `alpha-5` live ISO, dual-boot preservation, and Greenboot rollback behavior across UEFI laptops, older PCs, common Wi-Fi chipsets, and Intel/AMD/NVIDIA GPUs.
+- [ ] **Real-hardware install & boot testing** — validate the `alpha-6` live ISO, dual-boot preservation, and Greenboot rollback behavior across UEFI laptops, older PCs, common Wi-Fi chipsets, and Intel/AMD/NVIDIA GPUs.
 - [ ] **Tested offline-payload ISOs** — publish full offline-capable ISOs that can install without an internet connection.
 - [ ] **Secure Boot polish** — streamline UEFI Secure Boot compatibility alongside our enforced Cosign image verification.
 - [ ] **Interactive calm update card** — upgrade the staged-update notification into a friendly card with "Restart When Ready" and clear rollback reassurance.
@@ -73,17 +75,17 @@ Because the system is image-based, a Poiema machine is never in a half-updated s
 
 ### Option 1: Try or Install from USB (Recommended)
 
-Download the single, ready-to-flash **`alpha-5`** Live Installable ISO directly from SourceForge (no file reassembly needed):
+Download the single, ready-to-flash **`alpha-6`** Live Installable ISO directly from SourceForge (no file reassembly needed):
 
-1. Download [**`project-poiema-alpha-5.iso`**](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso/download) (3.25 GiB) and optionally its [SHA-256 checksum](https://sourceforge.net/projects/project-poiema/files/alpha-5/project-poiema-alpha-5.iso-CHECKSUM/download) from [SourceForge Files](https://sourceforge.net/projects/project-poiema/files/alpha-5/).
+1. Download [**`project-poiema-alpha-6.iso`**](https://sourceforge.net/projects/project-poiema/files/alpha-6/project-poiema-alpha-6.iso/download) (3.24 GiB) and optionally its [SHA-256 checksum](https://sourceforge.net/projects/project-poiema/files/alpha-6/project-poiema-alpha-6.iso-CHECKSUM/download) from [SourceForge Files](https://sourceforge.net/projects/project-poiema/files/alpha-6/).
 2. *(Optional)* Verify the checksum:
    ```bash
-   sha256sum -c project-poiema-alpha-5.iso-CHECKSUM
+   sha256sum -c project-poiema-alpha-6.iso-CHECKSUM
    ```
-3. Write `project-poiema-alpha-5.iso` to an 8 GB+ USB drive using **Fedora Media Writer**, **balenaEtcher**, or **Rufus** (DD Image mode) and boot from USB.
+3. Write `project-poiema-alpha-6.iso` to an 8 GB+ USB drive using **Fedora Media Writer**, **balenaEtcher**, or **Rufus** (DD Image mode) and boot from USB.
 4. Try the desktop safely, connect to Wi-Fi or Ethernet, and click **Install Project Poiema** when you're ready.
 
-*(Prefer GitHub? Split-file mirror parts and checksums are also attached to the [`alpha-5` GitHub Release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-5).)*
+*(Prefer GitHub? Split-file mirror parts and checksums are also attached to the [`alpha-6` GitHub Release](https://github.com/john-poiema/project-poiema/releases/tag/alpha-6).)*
 
 ### Option 2: Switch from an existing Fedora Atomic / bootc system
 
