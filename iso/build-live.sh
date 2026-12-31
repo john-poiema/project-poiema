@@ -170,13 +170,22 @@ touch /usr/share/anaconda/interactive-defaults.ks
     "${SCRIPT_DIR}/anaconda/interactive-defaults.ks.tmpl"
 } >> /usr/share/anaconda/interactive-defaults.ks
 
-# Brand Anaconda installer icon with Project Poiema icon
-if [[ -f /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg ]]; then
+# Install dedicated Project Poiema installer icons (64-512px PNGs matching poiema-home / poiema-welcome)
+if [[ -d "${SCRIPT_DIR}/live-welcome/icons" ]]; then
+  cp -a "${SCRIPT_DIR}/live-welcome/icons/." /usr/share/icons/hicolor/
+fi
+
+# Brand Anaconda installer SVG icon with dedicated Project Poiema installer vector icon
+INSTALLER_SVG="${SCRIPT_DIR}/live-welcome/poiema-install.svg"
+if [[ ! -f "${INSTALLER_SVG}" ]]; then
+  INSTALLER_SVG="/usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg"
+fi
+if [[ -f "${INSTALLER_SVG}" ]]; then
   for target_icon in \
     /usr/share/icons/hicolor/48x48/apps/org.fedoraproject.AnacondaInstaller.svg \
     /usr/share/icons/hicolor/scalable/apps/org.fedoraproject.AnacondaInstaller.svg; do
     mkdir -p "$(dirname "${target_icon}")"
-    cp /usr/share/icons/hicolor/scalable/apps/poiema-launcher.svg "${target_icon}"
+    cp "${INSTALLER_SVG}" "${target_icon}"
   done
 fi
 
@@ -224,7 +233,7 @@ cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
     "com.system76.CosmicFiles",
     "poiema-app-hub",
     "com.system76.CosmicSettings",
-    "firefox",
+    "org.mozilla.firefox",
 ]
 EOF
 
@@ -369,12 +378,21 @@ done
 log "--- liveuser processes ---"
 ps -u liveuser -o pid,comm,args --no-headers > "${OUT}" 2>&1 || true
 
-if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" ]]; then
-  log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp"
+EASY_BAR_OK="false"
+if pgrep -u liveuser -f '/usr/bin/poiema-easy-bar' >/dev/null 2>&1; then
+  EASY_BAR_OK="true"
+fi
+log "POIEMA_CHECK easy_bar_running=${EASY_BAR_OK}"
+
+log "--- easy-bar / python / layer-shell journal excerpts ---"
+journalctl -b --no-pager | grep -iE 'poiema-easy-bar|Gtk4LayerShell|layer surface|Traceback|TypeError' | tail -n 40 > "${OUT}" 2>&1 || true
+
+if [[ "${OWNERSHIP_OK}" == "true" && "${SESSION_OK}" == "true" && "${EASY_BAR_OK}" == "true" ]]; then
+  log "POIEMA_LIVE_SMOKE_PASS cosmic-greeter=active liveuser=cosmic-comp easy-bar=running"
   exit 0
 fi
 
-log "POIEMA_LIVE_SMOKE_FAIL ownership=${OWNERSHIP_OK} session=${SESSION_OK}"
+log "POIEMA_LIVE_SMOKE_FAIL ownership=${OWNERSHIP_OK} session=${SESSION_OK} easy_bar=${EASY_BAR_OK}"
 log "--- systemctl status cosmic-greeter.service ---"
 systemctl status cosmic-greeter.service --no-pager > "${OUT}" 2>&1 || true
 log "--- /etc/greetd/cosmic-greeter.toml ---"

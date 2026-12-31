@@ -105,6 +105,47 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
             save_cfg({"mode": "auto"}, cfg_path)
             self.assertEqual(load_cfg(cfg_path), {"mode": "auto"})
 
+    def test_easy_bar_handles_missing_desktop_entries_and_aliases(self):
+        source = EASY_BAR.read_text(encoding="utf-8")
+        self.assertIn("mode=ctypes.RTLD_GLOBAL", source)
+        self.assertIn("KeyboardMode.ON_DEMAND", source)
+
+        tree = ast.parse(source, filename=str(EASY_BAR))
+        wanted_funcs = {"desktop_id_candidates", "resolve_desktop_app_info"}
+        wanted_assigns = {"DESKTOP_ID_ALIASES"}
+        body = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name in wanted_funcs:
+                body.append(node)
+            elif isinstance(node, ast.Assign):
+                if any(isinstance(t, ast.Name) and t.id in wanted_assigns for t in node.targets):
+                    body.append(node)
+        module_ast = ast.Module(body=body, type_ignores=[])
+        ast.fix_missing_locations(module_ast)
+
+        class DummyGLibError(Exception):
+            pass
+
+        class DummyGLib:
+            Error = DummyGLibError
+
+        ns = {"GLib": DummyGLib}
+        exec(compile(module_ast, str(EASY_BAR), "exec"), ns)
+        resolve = ns["resolve_desktop_app_info"]
+
+        def fake_pygobject_358_loader(desktop_id):
+            if desktop_id == "org.mozilla.firefox.desktop":
+                return {"desktop_id": desktop_id}
+            raise TypeError("constructor returned NULL")
+
+        # Must not raise on missing desktop IDs (e.g. uninstalled Chrome)
+        self.assertIsNone(resolve("com.google.Chrome", loader=fake_pygobject_358_loader))
+        # Must transparently resolve legacy "firefox" to Fedora 45's org.mozilla.firefox.desktop
+        self.assertEqual(
+            resolve("firefox", loader=fake_pygobject_358_loader),
+            {"desktop_id": "org.mozilla.firefox.desktop"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

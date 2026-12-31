@@ -256,8 +256,14 @@ def run_gui(meta: dict[str, str]) -> int:
             install_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
             install_card.add_css_class("card")
 
+            install_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            install_icon = Gtk.Image.new_from_icon_name("poiema-install")
+            install_icon.set_pixel_size(36)
             install_title = Gtk.Label(label="Install Project Poiema on this computer", xalign=0)
             install_title.add_css_class("card-title")
+            install_header.append(install_icon)
+            install_header.append(install_title)
+
             install_desc = Gtk.Label(
                 label="The guided installer will help you choose your drive and create your personal login account. You can always start it later from the Install button on the bar.",
                 xalign=0,
@@ -295,7 +301,7 @@ def run_gui(meta: dict[str, str]) -> int:
             self.install_btn = install_btn
             install_actions.append(install_btn)
 
-            install_card.append(install_title)
+            install_card.append(install_header)
             install_card.append(install_desc)
             install_card.append(status_box)
             install_card.append(wifi_row)

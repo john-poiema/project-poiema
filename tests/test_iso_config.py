@@ -253,6 +253,31 @@ class TestPoiemaInstallableIso(unittest.TestCase):
                 f"Bash syntax error in workflow step '{step['name']}': {result.stderr}",
             )
 
+    def test_installer_icon_assets_and_live_wiring(self):
+        icons_root = ISO_DIR / "live-welcome" / "icons"
+        for sz in (64, 128, 256, 512):
+            png = icons_root / f"{sz}x{sz}" / "apps" / "poiema-install.png"
+            self.assertTrue(png.is_file(), f"Missing installer PNG icon: {png}")
+            self.assertEqual(png.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+        svg = ISO_DIR / "live-welcome" / "poiema-install.svg"
+        self.assertTrue(svg.is_file(), "Missing scalable SVG installer icon for Anaconda")
+        svg_text = svg.read_text(encoding="utf-8")
+        self.assertIn("<svg", svg_text)
+        self.assertIn("</svg>", svg_text)
+
+        parser = configparser.ConfigParser(interpolation=None)
+        parser.read(INSTALL_DESKTOP, encoding="utf-8")
+        self.assertEqual(parser.get("Desktop Entry", "Icon"), "poiema-install")
+
+        self.assertIn('new_from_icon_name("poiema-install")', LIVE_WELCOME.read_text(encoding="utf-8"))
+
+        build_live = ISO_BUILD_LIVE.read_text(encoding="utf-8")
+        self.assertIn('"org.mozilla.firefox"', build_live)
+        self.assertIn("poiema-install.svg", build_live)
+        self.assertIn("live-welcome/icons", build_live)
+        self.assertIn("easy_bar_running", build_live)
+
     def test_iso_containerfile_uses_build_live_and_cleans_temp(self):
         text = ISO_CONTAINERFILE.read_text(encoding="utf-8")
         self.assertIn("ARG BASE_IMAGE=", text)
