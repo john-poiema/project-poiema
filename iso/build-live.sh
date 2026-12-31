@@ -316,16 +316,40 @@ fi
 # for /dev/dri/card* DRM master on tty1 (Red Hat Bugzilla #2531653 / #2549227).
 systemctl mask kmsconvt@tty1.service || true
 
-# Ensure the live desktop uses an opaque daytime wallpaper if poiema-day.png is not present.
-if [[ ! -f /usr/share/backgrounds/poiema/poiema-day.png && -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
-  for bg_cfg in \
-    /etc/skel/.config/cosmic/com.system76.CosmicBackground/v1/all \
-    /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all; do
-    if [[ -f "${bg_cfg}" ]]; then
-      sed -i 's|/usr/share/backgrounds/poiema/poiema-day.png|/usr/share/backgrounds/poiema/8cec96f2.jpeg|g' "${bg_cfg}"
-    fi
+# Ensure live desktop & COSMIC 1.12 per-mode wallpaper configs point to real bundled wallpapers
+# and are writable by liveuser (avoids cosmic-bg#159 unresponsive wallpaper selection).
+if [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
+  DAY_WP="/usr/share/backgrounds/poiema/8cec96f2.jpeg"
+  DARK_WP="/usr/share/backgrounds/poiema/9e0da3dc.jpeg"
+  [[ -f "${DARK_WP}" ]] || DARK_WP="${DAY_WP}"
+
+  for base_home in /etc/skel /home/liveuser; do
+    for mode_pair in \
+      "com.system76.CosmicBackground:${DAY_WP}" \
+      "com.system76.CosmicBackground.Light:${DAY_WP}" \
+      "com.system76.CosmicBackground.Dark:${DARK_WP}"; do
+      cfg_id="${mode_pair%%:*}"
+      wp_path="${mode_pair#*:}"
+      cfg_dir="${base_home}/.config/cosmic/${cfg_id}/v1"
+      mkdir -p "${cfg_dir}"
+      printf 'true\n' > "${cfg_dir}/same-on-all"
+      if [[ ! -f "${cfg_dir}/all" ]] || grep -qE 'poiema-(day|sunset)\.png|system76-cosmic-' "${cfg_dir}/all"; then
+        cat > "${cfg_dir}/all" <<EOF
+(
+    output: "all",
+    source: Path("${wp_path}"),
+    filter_by_theme: false,
+    rotation_frequency: 3600,
+    transition_duration: 500,
+    filter_method: Lanczos,
+    scaling_mode: Zoom,
+    sampling_method: Alphanumeric,
+)
+EOF
+      fi
+    done
   done
-  chown liveuser:liveuser /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all || true
+  chown -R liveuser:liveuser /home/liveuser/.config/cosmic || true
 fi
 
 # VM-only diagnostic reporter for CI UEFI QEMU smoke-boot verification of the live ISO.

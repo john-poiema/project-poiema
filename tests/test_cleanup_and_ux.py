@@ -146,6 +146,52 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
             {"desktop_id": "org.mozilla.firefox.desktop"},
         )
 
+    def test_cosmic_1_12_wallpaper_configs_point_to_real_files(self):
+        real_day = "/usr/share/backgrounds/poiema/8cec96f2.jpeg"
+        real_dark = "/usr/share/backgrounds/poiema/9e0da3dc.jpeg"
+
+        skel_cosmic = REPO_ROOT / "files" / "etc" / "skel" / ".config" / "cosmic"
+        for rel, expected_wp in (
+            ("com.system76.CosmicBackground/v1/all", real_day),
+            ("com.system76.CosmicBackground.Light/v1/all", real_day),
+            ("com.system76.CosmicBackground.Dark/v1/all", real_dark),
+        ):
+            cfg = skel_cosmic / rel
+            self.assertTrue(cfg.is_file(), f"Missing skel wallpaper config: {cfg}")
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn(expected_wp, text)
+            self.assertNotIn("poiema-day.png", text)
+            self.assertNotIn("poiema-sunset.png", text)
+            same_on_all = cfg.parent / "same-on-all"
+            self.assertTrue(same_on_all.is_file())
+            self.assertEqual(same_on_all.read_text(encoding="utf-8").strip(), "true")
+
+        themes_root = REPO_ROOT / "files" / "usr" / "share" / "poiema" / "themes"
+        for preset, expected_wp in (
+            ("easy-read", real_day),
+            ("breeze", real_day),
+            ("horizon", real_day),
+            ("ember", real_dark),
+        ):
+            cfg = themes_root / preset / "com.system76.CosmicBackground" / "v1" / "all"
+            text = cfg.read_text(encoding="utf-8")
+            self.assertIn(expected_wp, text)
+            self.assertNotIn("poiema-day.png", text)
+            self.assertNotIn("poiema-sunset.png", text)
+
+        apply_theme = (REPO_ROOT / "files" / "usr" / "bin" / "poiema-apply-theme").read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.${BG_MODE}/v1", apply_theme)
+
+        path_unit = (
+            REPO_ROOT / "files" / "usr" / "lib" / "systemd" / "user" / "poiema-contrast-wallpaper.path"
+        ).read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.Light/v1/all", path_unit)
+        self.assertIn("com.system76.CosmicBackground.Dark/v1/all", path_unit)
+
+        build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("com.system76.CosmicBackground.Light", build_sh)
+        self.assertIn("com.system76.CosmicBackground.Dark", build_sh)
+
 
 if __name__ == "__main__":
     unittest.main()
