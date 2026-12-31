@@ -159,6 +159,14 @@ class TestPoiemaInstallableIso(unittest.TestCase):
         self.assertIn("ConditionVirtualization=vm", non_comment)
         self.assertIn("POIEMA_LIVE_SMOKE_PASS", non_comment)
 
+    def test_build_live_replaces_mnt_symlink_with_real_directory(self):
+        text = ISO_BUILD_LIVE.read_text(encoding="utf-8")
+        non_comment = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+        self.assertIn("if [[ -L /mnt ]]; then", non_comment)
+        self.assertIn("rm -f /mnt", non_comment)
+        self.assertIn("mkdir -p /mnt", non_comment)
+        self.assertIn("mnt_real_dir=", non_comment)
+
     def test_shell_scripts_pass_bash_syntax_check(self):
         smoke_live = REPO_ROOT / "tests" / "qemu-smoke-live-iso.sh"
         self.assertTrue(smoke_live.is_file())

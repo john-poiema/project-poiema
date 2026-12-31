@@ -124,6 +124,18 @@ WantedBy=local-fs.target
 EOF
 systemctl enable var-tmp.mount
 
+# Replace ostree's /mnt -> var/mnt symlink with a real directory on the live ISO.
+# Fedora 45's systemd-tmpfiles (v262) canonicalizes `--root=/mnt/sysroot` to
+# `/var/mnt/sysroot` and then aborts with exit code 73 ("Path '/mnt/sysroot/var/home'
+# is not under root '/var/mnt/sysroot', refusing SELinux label fix", RHBZ #2590518 /
+# ublue-os/bluefin#5276). This only touches the live ISO rootfs; the installed bootc
+# OS image retains standard ostree /mnt -> var/mnt.
+if [[ -L /mnt ]]; then
+  rm -f /mnt
+fi
+mkdir -p /mnt
+chmod 0755 /mnt
+
 mkdir -p /usr/lib/bootc-image-builder
 cp "${SCRIPT_DIR}/iso.yaml" /usr/lib/bootc-image-builder/iso.yaml
 
@@ -241,6 +253,7 @@ gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 rm -f /etc/skel/.config/autostart/poiema-welcome.desktop
 
 # Pin "Install Project Poiema" first in the live session's COSMIC favorites
+# (Settings is accessible from Poiema Home and Apps -> System).
 mkdir -p /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1
 cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
 [
@@ -248,7 +261,6 @@ cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
     "poiema-home",
     "com.system76.CosmicFiles",
     "poiema-app-hub",
-    "com.system76.CosmicSettings",
     "org.mozilla.firefox",
 ]
 EOF
@@ -356,7 +368,7 @@ if [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
     source: Path("${wp_path}"),
     filter_by_theme: false,
     rotation_frequency: 3600,
-    transition_duration: 500,
+    transition_duration: 0,
     filter_method: Lanczos,
     scaling_mode: Zoom,
     sampling_method: Alphanumeric,
@@ -387,7 +399,11 @@ log "POIEMA_LIVE_SMOKE_START"
 
 LIVE_HOME_OWNER="$(stat -Lc '%U:%G' /home/liveuser 2>/dev/null || echo missing)"
 GREETER_OWNER="$(stat -Lc '%U:%G' /var/lib/cosmic-greeter 2>/dev/null || echo missing)"
-log "POIEMA_CHECK home_liveuser=${LIVE_HOME_OWNER} cosmic_greeter_dir=${GREETER_OWNER}"
+MNT_REAL_DIR="false"
+if [[ ! -L /mnt && -d /mnt ]]; then
+  MNT_REAL_DIR="true"
+fi
+log "POIEMA_CHECK home_liveuser=${LIVE_HOME_OWNER} cosmic_greeter_dir=${GREETER_OWNER} mnt_real_dir=${MNT_REAL_DIR}"
 
 OWNERSHIP_OK="true"
 if [[ "${LIVE_HOME_OWNER}" != "liveuser:liveuser" ]]; then
@@ -396,6 +412,10 @@ if [[ "${LIVE_HOME_OWNER}" != "liveuser:liveuser" ]]; then
 fi
 if [[ "${GREETER_OWNER}" != "cosmic-greeter:cosmic-greeter" ]]; then
   log "POIEMA_ERR /var/lib/cosmic-greeter expected cosmic-greeter:cosmic-greeter, got ${GREETER_OWNER}"
+  OWNERSHIP_OK="false"
+fi
+if [[ "${MNT_REAL_DIR}" != "true" ]]; then
+  log "POIEMA_ERR /mnt must be a real directory (not a symlink) to avoid Anaconda systemd-tmpfiles exit 73"
   OWNERSHIP_OK="false"
 fi
 
