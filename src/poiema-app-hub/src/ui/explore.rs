@@ -1,269 +1,229 @@
-//! Explore Apps view: goal-based categories, plain-English search, and
-//! one-click installation for curated Flatpaks and WebApps.
+//! Get Apps view: clean intro row with "+ Add a Website", full-width wrapping
+//! category pills (nothing ever clipped or hidden), click-to-open installed rows,
+//! one-click Get/Add for new apps, and the sole Poiema App Store link at the bottom.
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, Label, Orientation, ScrolledWindow, SearchEntry};
+use gtk4::{
+    Align, Box as GtkBox, Button, FlowBox, Image, Label, Orientation, ScrolledWindow, SelectionMode,
+};
 use std::rc::Rc;
 
 use crate::catalog::{filter_catalog, AppKind, CatalogEntry, Category};
+use crate::flatpak::command_exists;
+use crate::ui::my_apps::build_click_to_open_app_row;
 use crate::ui::{build_catalog_icon_tile, clear_box, HubController};
 
 pub struct ExploreWidgets {
     pub root: GtkBox,
-    pub search_entry: SearchEntry,
-    pub category_bar: GtkBox,
-    pub subtitle_label: Label,
+    pub category_flow: FlowBox,
     pub list_box: GtkBox,
 }
 
 pub fn build_explore_view(controller: &Rc<HubController>) -> ExploreWidgets {
-    let root = GtkBox::new(Orientation::Vertical, 12);
-    root.set_margin_top(16);
+    let root = GtkBox::new(Orientation::Vertical, 10);
+    root.set_margin_top(14);
     root.set_margin_bottom(14);
-    root.set_margin_start(22);
-    root.set_margin_end(22);
+    root.set_margin_start(16);
+    root.set_margin_end(16);
     root.set_vexpand(true);
 
-    // Plain-English search entry
-    let search_entry = SearchEntry::new();
-    search_entry.set_placeholder_text(Some(
-        "What would you like to do? Try \"video calls\", \"email\", \"letters\", or \"solitaire\"…",
+    // Top intro row with "+ Add a Website" cleanly separated from category pills
+    let top_row = GtkBox::new(Orientation::Horizontal, 10);
+
+    let intro_lbl = Label::new(Some(
+        "Trusted everyday apps, or add any favorite website.",
     ));
-    search_entry.add_css_class("hub-search");
+    intro_lbl.add_css_class("section-note");
+    intro_lbl.set_xalign(0.0);
+    intro_lbl.set_wrap(true);
+    intro_lbl.set_hexpand(true);
+    intro_lbl.set_valign(Align::Center);
+    top_row.append(&intro_lbl);
+
+    let add_web_btn = Button::with_label("+ Add a Website");
+    add_web_btn.add_css_class("poiema-secondary");
+    add_web_btn.set_valign(Align::Center);
     {
         let ctrl = Rc::clone(controller);
-        search_entry.connect_search_changed(move |entry| {
-            ctrl.set_search_query(entry.text().to_string());
-        });
+        add_web_btn.connect_clicked(move |_| ctrl.open_webapp_modal(None));
     }
-    root.append(&search_entry);
+    top_row.append(&add_web_btn);
+    root.append(&top_row);
 
-    // Horizontally scrollable goal category pills
-    let cat_scroll = ScrolledWindow::new();
-    cat_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Never);
-    cat_scroll.set_hexpand(true);
+    // Full-width wrapping FlowBox of category pills so no button (e.g. Games & Books) is ever hidden
+    let category_flow = FlowBox::new();
+    category_flow.set_selection_mode(SelectionMode::None);
+    category_flow.set_homogeneous(false);
+    category_flow.set_row_spacing(6);
+    category_flow.set_column_spacing(6);
+    category_flow.set_max_children_per_line(7);
+    category_flow.set_min_children_per_line(3);
+    category_flow.add_css_class("category-flow");
+    root.append(&category_flow);
 
-    let category_bar = GtkBox::new(Orientation::Horizontal, 8);
-    cat_scroll.set_child(Some(&category_bar));
-    root.append(&cat_scroll);
-
-    let subtitle_label = Label::new(Some(Category::All.subtitle()));
-    subtitle_label.set_xalign(0.0);
-    subtitle_label.set_wrap(true);
-    subtitle_label.add_css_class("section-note");
-    root.append(&subtitle_label);
-
-    // Scrollable list of app cards
+    // Scrollable single-column catalog + quiet Poiema App Store link at bottom
     let scroll = ScrolledWindow::new();
     scroll.set_vexpand(true);
     scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
 
-    let list_box = GtkBox::new(Orientation::Vertical, 10);
-    list_box.set_margin_bottom(8);
-    scroll.set_child(Some(&list_box));
+    let scroll_inner = GtkBox::new(Orientation::Vertical, 10);
+    scroll_inner.set_margin_bottom(4);
+
+    let list_box = GtkBox::new(Orientation::Vertical, 0);
+    scroll_inner.append(&list_box);
+
+    // Full App Store referenced ONLY here on Get Apps
+    if command_exists("cosmic-store") {
+        let store_row = GtkBox::new(Orientation::Horizontal, 0);
+        store_row.set_halign(Align::End);
+        store_row.set_margin_top(2);
+
+        let store_btn = Button::new();
+        store_btn.add_css_class("quiet-muted-link");
+
+        let btn_box = GtkBox::new(Orientation::Horizontal, 6);
+        btn_box.set_valign(Align::Center);
+        let store_icon = Image::from_icon_name("poiema-app-store");
+        store_icon.set_pixel_size(18);
+        btn_box.append(&store_icon);
+        btn_box.append(&Label::new(Some(
+            "Need specialized Linux software? Open Poiema App Store →",
+        )));
+        store_btn.set_child(Some(&btn_box));
+        {
+            let ctrl = Rc::clone(controller);
+            store_btn.connect_clicked(move |_| ctrl.open_app_store());
+        }
+        store_row.append(&store_btn);
+        scroll_inner.append(&store_row);
+    }
+
+    scroll.set_child(Some(&scroll_inner));
     root.append(&scroll);
 
     ExploreWidgets {
         root,
-        search_entry,
-        category_bar,
-        subtitle_label,
+        category_flow,
         list_box,
     }
 }
 
 pub fn render_explore(widgets: &ExploreWidgets, controller: &Rc<HubController>) {
     let active_cat = controller.selected_category();
-    let query = controller.search_query();
 
-    // Refresh category pills
-    clear_box(&widgets.category_bar);
+    // Refresh wrapping category pills
+    while let Some(child) = widgets.category_flow.first_child() {
+        widgets.category_flow.remove(&child);
+    }
     for &cat in Category::ALL_TABS {
         let pill = Button::with_label(cat.label());
+        pill.set_tooltip_text(Some(cat.subtitle()));
         pill.add_css_class("cat-pill");
-        if cat == active_cat && query.trim().is_empty() {
+        if cat == active_cat {
             pill.add_css_class("active-pill");
         }
         let ctrl = Rc::clone(controller);
         pill.connect_clicked(move |_| {
             ctrl.set_category(cat);
         });
-        widgets.category_bar.append(&pill);
+        widgets.category_flow.insert(&pill, -1);
     }
 
-    if query.trim().is_empty() {
-        widgets.subtitle_label.set_text(active_cat.subtitle());
-    } else {
-        widgets
-            .subtitle_label
-            .set_text(&format!("Showing results for \"{}\"", query.trim()));
-    }
-
-    // Refresh cards
+    // Refresh catalog list
     clear_box(&widgets.list_box);
-    let matches = filter_catalog(active_cat, &query);
+    let matches = filter_catalog(active_cat, "");
 
-    if matches.is_empty() {
-        let empty = GtkBox::new(Orientation::Vertical, 10);
-        empty.add_css_class("empty-state");
-        empty.set_halign(Align::Fill);
+    let card = GtkBox::new(Orientation::Vertical, 0);
+    card.add_css_class("list-card");
 
-        let title = Label::new(Some("No matching apps in the quick catalog"));
-        title.add_css_class("card-title");
-        title.set_xalign(0.0);
-
-        let hint = Label::new(Some(
-            "You can turn any website into an app in seconds, or browse the full COSMIC Store for specialized Linux software.",
-        ));
-        hint.add_css_class("card-detail");
-        hint.set_xalign(0.0);
-        hint.set_wrap(true);
-
-        let actions = GtkBox::new(Orientation::Horizontal, 10);
-        let to_web = Button::with_label("Turn a Website into an App");
-        to_web.add_css_class("poiema-primary");
-        {
-            let ctrl = Rc::clone(controller);
-            to_web.connect_clicked(move |_| ctrl.switch_tab("webapp"));
-        }
-        actions.append(&to_web);
-
-        if crate::flatpak::command_exists("cosmic-store") {
-            let open_store = Button::with_label("Open Full COSMIC Store");
-            open_store.add_css_class("poiema-secondary");
-            {
-                let ctrl = Rc::clone(controller);
-                open_store.connect_clicked(move |_| ctrl.open_cosmic_store());
-            }
-            actions.append(&open_store);
-        }
-
-        empty.append(&title);
-        empty.append(&hint);
-        empty.append(&actions);
-        widgets.list_box.append(&empty);
-        return;
-    }
-
+    let mut first = true;
     for entry in matches {
-        widgets.list_box.append(&build_catalog_card(entry, controller));
+        let row = build_catalog_row(entry, controller);
+        if !first {
+            row.add_css_class("list-row-sep");
+        }
+        first = false;
+        card.append(&row);
     }
+    widgets.list_box.append(&card);
 }
 
-fn build_catalog_card(entry: &'static CatalogEntry, controller: &Rc<HubController>) -> GtkBox {
-    let card = GtkBox::new(Orientation::Horizontal, 14);
-    card.add_css_class("app-card");
+pub fn build_catalog_row(entry: &'static CatalogEntry, controller: &Rc<HubController>) -> GtkBox {
+    let installed = controller.is_catalog_entry_installed(entry);
+    let desktop_id = entry.desktop_id();
 
-    // Icon tile (real installed icon or crisp colored brand tile)
-    let icon_tile = build_catalog_icon_tile(entry, controller);
-    card.append(&icon_tile);
+    if installed {
+        let icon = build_catalog_icon_tile(entry, controller);
+        let ctrl = Rc::clone(controller);
+        return build_click_to_open_app_row(
+            icon,
+            entry.name,
+            entry.plain_summary,
+            &desktop_id,
+            move || ctrl.launch_catalog_entry(entry),
+            None,
+            false,
+            controller,
+        );
+    }
 
-    // Text column
-    let text_col = GtkBox::new(Orientation::Vertical, 4);
+    let row = GtkBox::new(Orientation::Horizontal, 12);
+    row.add_css_class("app-row");
+    row.set_margin_start(14);
+    row.set_margin_end(14);
+    row.set_margin_top(10);
+    row.set_margin_bottom(10);
+
+    let icon = build_catalog_icon_tile(entry, controller);
+    row.append(&icon);
+
+    let text_col = GtkBox::new(Orientation::Vertical, 2);
     text_col.set_hexpand(true);
     text_col.set_valign(Align::Center);
 
-    let top_row = GtkBox::new(Orientation::Horizontal, 8);
     let title = Label::new(Some(entry.name));
     title.add_css_class("card-title");
     title.set_xalign(0.0);
-    top_row.append(&title);
-
-    let installed = controller.is_catalog_entry_installed(entry);
-    if installed {
-        let badge = Label::new(Some("Installed"));
-        badge.add_css_class("badge-installed");
-        badge.set_valign(Align::Center);
-        top_row.append(&badge);
-    }
-    if entry.is_webapp() {
-        let badge = Label::new(Some("WebApp"));
-        badge.add_css_class("badge-webapp");
-        badge.set_valign(Align::Center);
-        top_row.append(&badge);
-    }
-    text_col.append(&top_row);
+    title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    text_col.append(&title);
 
     let summary = Label::new(Some(entry.plain_summary));
-    summary.add_css_class("card-summary");
+    summary.add_css_class("card-detail");
     summary.set_xalign(0.0);
-    summary.set_wrap(true);
+    summary.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     text_col.append(&summary);
 
-    let detail = Label::new(Some(entry.detail));
-    detail.add_css_class("card-detail");
-    detail.set_xalign(0.0);
-    detail.set_wrap(true);
-    text_col.append(&detail);
+    row.append(&text_col);
 
-    card.append(&text_col);
-
-    // Action column
-    let actions = GtkBox::new(Orientation::Horizontal, 8);
-    actions.set_valign(Align::Center);
-
-    let desktop_id = entry.desktop_id();
     let is_busy = controller.is_busy_with(&desktop_id);
-
-    if installed {
-        let pinned = controller.is_pinned(&desktop_id);
-        let pin_btn = Button::with_label(if pinned { "Pinned ★" } else { "Pin to Bar" });
-        pin_btn.add_css_class(if pinned {
-            "poiema-pinned"
-        } else {
-            "poiema-secondary"
-        });
-        pin_btn.set_tooltip_text(Some("Show or hide this app on your desktop bar"));
-        {
-            let ctrl = Rc::clone(controller);
-            let id = desktop_id.clone();
-            let app_name = entry.name.to_string();
-            pin_btn.connect_clicked(move |_| {
-                ctrl.toggle_pin(&id, &app_name);
-            });
-        }
-        actions.append(&pin_btn);
-
-        let open_btn = Button::with_label("Open");
-        open_btn.add_css_class("poiema-primary");
-        {
-            let ctrl = Rc::clone(controller);
-            open_btn.connect_clicked(move |_| {
-                ctrl.launch_catalog_entry(entry);
-            });
-        }
-        actions.append(&open_btn);
+    let btn_label = if is_busy {
+        "Adding…"
+    } else if entry.is_webapp() {
+        "Add"
     } else {
-        let btn_label = if is_busy {
-            "Installing…"
-        } else if entry.is_webapp() {
-            "Add App"
-        } else {
-            "Get"
-        };
-        let install_btn = Button::with_label(btn_label);
-        install_btn.add_css_class("poiema-primary");
-        install_btn.set_sensitive(!controller.is_any_busy());
-        {
-            let ctrl = Rc::clone(controller);
-            install_btn.connect_clicked(move |_| match entry.kind {
-                AppKind::Flatpak { app_id, .. } => {
-                    ctrl.install_flatpak(app_id, entry.name);
-                }
-                AppKind::CuratedWebApp { slug, url } => {
-                    ctrl.create_webapp(
-                        entry.name.to_string(),
-                        url.to_string(),
-                        Some(slug.to_string()),
-                        Some(entry.accent_hex.to_string()),
-                        true,
-                    );
-                }
-            });
-        }
-        actions.append(&install_btn);
+        "Get"
+    };
+    let install_btn = Button::with_label(btn_label);
+    install_btn.add_css_class("poiema-primary");
+    install_btn.set_valign(Align::Center);
+    install_btn.set_sensitive(!controller.is_any_busy());
+    {
+        let ctrl = Rc::clone(controller);
+        install_btn.connect_clicked(move |_| match entry.kind {
+            AppKind::Flatpak { app_id, .. } => {
+                ctrl.install_flatpak(app_id, entry.name);
+            }
+            AppKind::CuratedWebApp { slug, url } => {
+                ctrl.create_webapp(
+                    entry.name.to_string(),
+                    url.to_string(),
+                    Some(slug.to_string()),
+                    Some(entry.accent_hex.to_string()),
+                    true,
+                );
+            }
+        });
     }
-
-    card.append(&actions);
-    card
+    row.append(&install_btn);
+    row
 }

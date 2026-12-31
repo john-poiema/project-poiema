@@ -225,25 +225,35 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         self.assertTrue((icons_root / "scalable" / "apps" / "poiema-screenshot.svg").is_file())
 
         build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
-        for mapping in (
-            "com.system76.CosmicFiles.desktop:poiema-files",
-            "com.system76.CosmicSettings.desktop:poiema-settings",
-            "com.system76.CosmicTerm.desktop:poiema-terminal",
-            "com.system76.CosmicEdit.desktop:poiema-text-editor",
-            "com.system76.CosmicPlayer.desktop:poiema-player",
-            "com.system76.CosmicScreenshot.desktop:poiema-screenshot",
-            "com.system76.CosmicStore.desktop:poiema-app-store",
+        for desktop_file, icon_name, display_name in (
+            ("com.system76.CosmicFiles.desktop", "poiema-files", "Poiema Files"),
+            ("com.system76.CosmicSettings.desktop", "poiema-settings", "Poiema Settings"),
+            ("com.system76.CosmicTerm.desktop", "poiema-terminal", "Poiema Terminal"),
+            ("com.system76.CosmicEdit.desktop", "poiema-text-editor", "Poiema Text Editor"),
+            ("com.system76.CosmicPlayer.desktop", "poiema-player", "Poiema Media Player"),
+            ("com.system76.CosmicScreenshot.desktop", "poiema-screenshot", "Poiema Screenshot"),
+            ("com.system76.CosmicStore.desktop", "poiema-app-store", "Poiema App Store"),
+            ("com.system76.CosmicAppLibrary.desktop", "poiema-launcher", "Poiema Apps"),
         ):
-            self.assertIn(mapping, build_sh)
+            self.assertIn(desktop_file, build_sh)
+            self.assertIn(icon_name, build_sh)
+            self.assertIn(display_name, build_sh)
 
-        # Settings moved into COSMIC App Library's System folder & removed from pinned favorites
+        # Settings moved into COSMIC App Library's System folder; Settings, Files, and legacy App Hub removed from taskbar favorites
         self.assertIn("Categories=COSMIC;System;Settings;", build_sh)
         skel_favs = (
             REPO_ROOT / "files" / "etc" / "skel" / ".config" / "cosmic" / "com.system76.CosmicAppList" / "v1" / "favorites"
         ).read_text(encoding="utf-8")
+        self.assertIn('"poiema-home"', skel_favs)
         self.assertNotIn("com.system76.CosmicSettings", skel_favs)
+        self.assertNotIn("com.system76.CosmicFiles", skel_favs)
+        self.assertNotIn("poiema-app-hub", skel_favs)
+
         live_sh = (REPO_ROOT / "iso" / "build-live.sh").read_text(encoding="utf-8")
+        self.assertIn('"poiema-home"', live_sh)
         self.assertNotIn('"com.system76.CosmicSettings"', live_sh)
+        self.assertNotIn('"com.system76.CosmicFiles"', live_sh)
+        self.assertNotIn('"poiema-app-hub"', live_sh)
 
         # Wallpaper redraw workaround: poiema-contrast & poiema-apply-theme reload cosmic-bg
         contrast_py = (REPO_ROOT / "files" / "usr" / "bin" / "poiema-contrast").read_text(encoding="utf-8")
@@ -259,6 +269,90 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
             ).read_text(encoding="utf-8")
             self.assertNotIn("stroke=", svg)
             self.assertIn("fill=", svg)
+
+    def test_cosmic_desktop_rebrand_preserves_actions_and_categories(self):
+        build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
+        start = build_sh.index("python3 - <<'PYEOF'\n") + len("python3 - <<'PYEOF'\n")
+        end = build_sh.index("\nPYEOF", start)
+        py_block = build_sh[start:end]
+        # Strip the runtime glob loop at the bottom so we can unit-test CORE_APPS and rewrite_desktop_entry
+        loop_marker = "for path in sorted(glob.glob("
+        helper_src = py_block[: py_block.index(loop_marker)]
+        ns: dict = {}
+        exec(compile(helper_src, "build_files/build.sh", "exec"), ns)
+        rewrite = ns["rewrite_desktop_entry"]
+        core_apps = ns["CORE_APPS"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "com.system76.CosmicStore.desktop"
+            store.write_text(
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=COSMIC Store\n"
+                "Name[en_US]=COSMIC Store\n"
+                "GenericName=Software Center\n"
+                "Comment=Install apps on COSMIC\n"
+                "Icon=com.system76.CosmicStore\n"
+                "Categories=COSMIC;System;\n"
+                "\n"
+                "[Desktop Action new-window]\n"
+                "Name=New Window\n"
+                "Exec=cosmic-store\n",
+                encoding="utf-8",
+            )
+            rewrite(str(store), core_apps["com.system76.CosmicStore.desktop"])
+            updated = store.read_text(encoding="utf-8")
+            self.assertIn("Icon=poiema-app-store\n", updated)
+            self.assertIn("Name=Poiema App Store\n", updated)
+            self.assertIn("Name[en_US]=Poiema App Store\n", updated)
+            self.assertIn("GenericName=Full App Store\n", updated)
+            self.assertIn("Comment=Browse and install all Flatpak and Linux applications\n", updated)
+            self.assertIn("Categories=COSMIC;System;\n", updated)
+            self.assertIn("[Desktop Action new-window]\nName=New Window\n", updated)
+
+            fallback = Path(tmp) / "com.system76.CosmicMonitor.desktop"
+            fallback.write_text(
+                "[Desktop Entry]\n"
+                "Name=COSMIC Monitor\n"
+                "GenericName=COSMIC System Monitor\n"
+                "Comment=Inspect COSMIC processes\n"
+                "OnlyShowIn=COSMIC;\n",
+                encoding="utf-8",
+            )
+            rewrite(str(fallback), core_apps.get(fallback.name))
+            fb_updated = fallback.read_text(encoding="utf-8")
+            self.assertIn("Name=Poiema Monitor\n", fb_updated)
+            self.assertIn("GenericName=Poiema System Monitor\n", fb_updated)
+            self.assertIn("Comment=Inspect Poiema processes\n", fb_updated)
+            self.assertIn("OnlyShowIn=COSMIC;\n", fb_updated)
+
+    def test_merged_poiema_home_packaging_and_desktop_files(self):
+        # Legacy Python poiema-home script retired in favor of the unified Rust binary
+        self.assertFalse((REPO_ROOT / "files" / "usr" / "bin" / "poiema-home").exists())
+
+        cf = CONTAINERFILE.read_text(encoding="utf-8")
+        self.assertIn(
+            "COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-home",
+            cf,
+        )
+        self.assertNotIn("COPY files/usr/bin/poiema-home /usr/bin/poiema-home", cf)
+        self.assertIn("exec /usr/bin/poiema-home --tab=get-apps", cf)
+
+        home_desktop = configparser.ConfigParser(interpolation=None)
+        home_desktop.read(REPO_ROOT / "files" / "usr" / "share" / "applications" / "poiema-home.desktop", encoding="utf-8")
+        self.assertEqual(home_desktop.get("Desktop Entry", "Exec"), "/usr/bin/poiema-home")
+        self.assertEqual(home_desktop.get("Desktop Entry", "Icon"), "poiema-home")
+        self.assertEqual(home_desktop.get("Desktop Entry", "StartupWMClass"), "org.projectpoiema.Home")
+
+        hub_desktop = configparser.ConfigParser(interpolation=None)
+        hub_desktop.read(REPO_ROOT / "files" / "usr" / "share" / "applications" / "poiema-app-hub.desktop", encoding="utf-8")
+        self.assertEqual(hub_desktop.get("Desktop Entry", "NoDisplay"), "true")
+        self.assertEqual(hub_desktop.get("Desktop Entry", "Exec"), "/usr/bin/poiema-home --tab=get-apps")
+        self.assertEqual(hub_desktop.get("Desktop Entry", "StartupWMClass"), "org.projectpoiema.Home")
+
+        welcome_py = REPO_ROOT / "files" / "usr" / "bin" / "poiema-welcome"
+        py_compile.compile(str(welcome_py), doraise=True)
+        self.assertIn('["poiema-home", "--tab=get-apps"]', welcome_py.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

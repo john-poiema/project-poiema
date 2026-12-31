@@ -86,14 +86,13 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
       echo "auth       optional     pam_gnome_keyring.so" >> /etc/pam.d/cosmic-greeter && \
       echo "session    optional     pam_gnome_keyring.so auto_start" >> /etc/pam.d/cosmic-greeter; \
     fi
-COPY files/usr/bin/poiema-home /usr/bin/poiema-home
+# Unified Project Poiema Home (native Rust + GTK4 Start-Menu & Get Apps binary)
+# Also installs a lightweight /usr/bin/poiema-app-hub wrapper for backward compatibility.
+COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
-RUN chmod +x /usr/bin/poiema-home
-
-# Project Poiema App Hub (native Rust + GTK4 binary)
-COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-app-hub
 COPY files/usr/share/applications/poiema-app-hub.desktop /usr/share/applications/poiema-app-hub.desktop
-RUN chmod 0755 /usr/bin/poiema-app-hub && \
+RUN printf '#!/usr/bin/env bash\nexec /usr/bin/poiema-home --tab=get-apps "$@"\n' > /usr/bin/poiema-app-hub && \
+    chmod 0755 /usr/bin/poiema-home /usr/bin/poiema-app-hub && \
     update-desktop-database /usr/share/applications || true
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \

@@ -1,12 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=Poiema App Hub
+Name=Poiema Home (Get Apps)
 GenericName=Get Apps
-Comment=Install everyday apps and turn websites into desktop apps in plain English
-Exec=/usr/bin/poiema-app-hub
-Icon=poiema-app-hub
+Comment=Install everyday apps and turn websites into desktop apps inside Poiema Home
+Exec=/usr/bin/poiema-home --tab=get-apps
+Icon=poiema-home
 Terminal=false
+NoDisplay=true
 Categories=System;Utility;
 Keywords=store;software;apps;install;webapp;website;flathub;
 StartupNotify=true
-StartupWMClass=org.projectpoiema.AppHub
+StartupWMClass=org.projectpoiema.Home

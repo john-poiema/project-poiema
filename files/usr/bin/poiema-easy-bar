@@ -58,7 +58,7 @@ FRIENDLY_NAMES = {
     "com.system76.CosmicSettings": "Settings",
     "poiema-home": "Home",
     "poiema-app-hub": "Get Apps",
-    "com.system76.CosmicStore": "All Apps",
+    "com.system76.CosmicStore": "App Store",
     "com.system76.CosmicTerm": "Terminal",
     "poiema-layout-picker": "Look",
     "poiema-install": "Install",
@@ -670,13 +670,13 @@ class EasyReadBar(Gtk.Application):
 
     def _read_favorite_ids(self):
         if not os.path.exists(FAVORITES_PATH):
-            return ["org.mozilla.firefox", "com.system76.CosmicFiles"]
+            return ["poiema-home", "org.mozilla.firefox"]
         try:
             with open(FAVORITES_PATH, "r", encoding="utf-8") as f:
                 ids = re.findall(r'"([^"]+)"', f.read())
-            return ids if ids else ["org.mozilla.firefox", "com.system76.CosmicFiles"]
+            return ids if ids else ["poiema-home", "org.mozilla.firefox"]
         except OSError:
-            return ["org.mozilla.firefox", "com.system76.CosmicFiles"]
+            return ["poiema-home", "org.mozilla.firefox"]
 
     def _reload_favorites(self):
         child = self.fav_box.get_first_child()

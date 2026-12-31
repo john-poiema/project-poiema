@@ -1,202 +1,210 @@
-//! Guided Website-to-WebApp creator tab.
+//! Focused "Add a Website as an App" modal dialog.
 //!
-//! Lets non-technical users turn any favorite website (bank, church, news,
-//! streaming, email) into a real desktop app icon pinned to their bar.
+//! Opens cleanly from the "+ Add a Website" button on Get Apps or from Universal
+//! Search so everyday users never have to decipher a 4th top-level tab.
 
 use gtk4::prelude::*;
-use gtk4::{Align, Box as GtkBox, Button, CheckButton, Entry, Label, Orientation, ScrolledWindow};
+use gtk4::{
+    Align, Box as GtkBox, Button, CheckButton, Entry, FlowBox, Label, Orientation, SelectionMode,
+    Window,
+};
 use std::rc::Rc;
 
 use crate::catalog::WEBAPP_STARTERS;
 use crate::ui::HubController;
-use crate::webapp::detect_best_browser;
+use crate::webapp;
 
-pub struct WebAppCreatorWidgets {
-    pub root: GtkBox,
-    pub url_entry: Entry,
-    pub name_entry: Entry,
-    pub create_btn: Button,
-    pub feedback_box: GtkBox,
-    pub feedback_label: Label,
-}
+pub fn open_webapp_dialog(controller: &Rc<HubController>, prefill: Option<&str>) {
+    let Some(parent) = controller.window() else {
+        return;
+    };
 
-pub fn build_webapp_creator_view(controller: &Rc<HubController>) -> WebAppCreatorWidgets {
-    let scroll = ScrolledWindow::new();
-    scroll.set_vexpand(true);
-    scroll.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    controller.set_modal_open(true);
 
-    let inner = GtkBox::new(Orientation::Vertical, 14);
-    inner.set_margin_top(16);
-    inner.set_margin_bottom(18);
-    inner.set_margin_start(22);
-    inner.set_margin_end(22);
+    let dialog = Window::builder()
+        .title("Add a Website as an App")
+        .transient_for(&parent)
+        .modal(true)
+        .resizable(false)
+        .default_width(460)
+        .build();
+    dialog.add_css_class("poiema-dialog");
+    if controller.is_dark_mode() {
+        dialog.add_css_class("poiema-dark");
+    }
 
-    // Friendly intro
-    let intro_title = Label::new(Some("Turn any website into its own desktop app"));
-    intro_title.add_css_class("section-heading");
-    intro_title.set_xalign(0.0);
-    inner.append(&intro_title);
+    {
+        let ctrl = Rc::clone(controller);
+        dialog.connect_close_request(move |_| {
+            ctrl.set_modal_open(false);
+            gtk4::glib::Propagation::Proceed
+        });
+    }
 
-    let intro_note = Label::new(Some(
-        "Great for websites you visit often—like your bank, church, email, recipes, or favorite news site. It gets its own clean window and icon, just like a regular app.",
+    let root = GtkBox::new(Orientation::Vertical, 14);
+    root.set_margin_top(20);
+    root.set_margin_bottom(20);
+    root.set_margin_start(22);
+    root.set_margin_end(22);
+
+    let heading = Label::new(Some("Add a Website as an App"));
+    heading.add_css_class("section-heading");
+    heading.set_xalign(0.0);
+    root.append(&heading);
+
+    let intro = Label::new(Some(
+        "Put your bank, church, email, or favorite site right on your desktop in its own clean window.",
     ));
-    intro_note.add_css_class("section-note");
-    intro_note.set_xalign(0.0);
-    intro_note.set_wrap(true);
-    inner.append(&intro_note);
+    intro.add_css_class("section-note");
+    intro.set_xalign(0.0);
+    intro.set_wrap(true);
+    root.append(&intro);
 
     // Quick-fill starter chips
-    let starters_card = GtkBox::new(Orientation::Vertical, 8);
-    starters_card.add_css_class("info-banner");
-
-    let starters_lbl = Label::new(Some("Quick ideas — click one to fill it in:"));
+    let starters_lbl = Label::new(Some("Quick ideas:"));
     starters_lbl.add_css_class("field-label");
     starters_lbl.set_xalign(0.0);
-    starters_card.append(&starters_lbl);
+    root.append(&starters_lbl);
 
-    let chips_row = GtkBox::new(Orientation::Horizontal, 8);
-    let chips_scroll = ScrolledWindow::new();
-    chips_scroll.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Never);
-    chips_scroll.set_child(Some(&chips_row));
-    starters_card.append(&chips_scroll);
-    inner.append(&starters_card);
-
-    // Main form card
-    let form = GtkBox::new(Orientation::Vertical, 14);
-    form.add_css_class("form-card");
+    let chips_flow = FlowBox::new();
+    chips_flow.set_selection_mode(SelectionMode::None);
+    chips_flow.set_row_spacing(6);
+    chips_flow.set_column_spacing(6);
+    chips_flow.set_max_children_per_line(4);
+    root.append(&chips_flow);
 
     // Step 1: Website address
     let url_block = GtkBox::new(Orientation::Vertical, 4);
-    let url_lbl = Label::new(Some("1. Website address"));
+    let url_lbl = Label::new(Some("Website address"));
     url_lbl.add_css_class("field-label");
     url_lbl.set_xalign(0.0);
-    let url_hint = Label::new(Some(
-        "Type or paste the web address (you don't need to type https://).",
-    ));
+    let url_hint = Label::new(Some("Example: mybank.com or biblegateway.com"));
     url_hint.add_css_class("field-hint");
     url_hint.set_xalign(0.0);
     let url_entry = Entry::new();
-    url_entry.set_placeholder_text(Some("Example: gmail.com or www.nytimes.com"));
+    url_entry.set_placeholder_text(Some("Type or paste web address"));
     url_entry.add_css_class("hub-input");
     url_block.append(&url_lbl);
     url_block.append(&url_hint);
     url_block.append(&url_entry);
-    form.append(&url_block);
+    root.append(&url_block);
 
-    // Step 2: App Name
+    // Step 2: Friendly name
     let name_block = GtkBox::new(Orientation::Vertical, 4);
-    let name_lbl = Label::new(Some("2. Friendly name (optional)"));
+    let name_lbl = Label::new(Some("Name (optional)"));
     name_lbl.add_css_class("field-label");
     name_lbl.set_xalign(0.0);
-    let name_hint = Label::new(Some(
-        "What you want the icon to say. Leave blank and we'll name it for you.",
-    ));
+    let name_hint = Label::new(Some("What you want the icon to say."));
     name_hint.add_css_class("field-hint");
     name_hint.set_xalign(0.0);
     let name_entry = Entry::new();
-    name_entry.set_placeholder_text(Some("Example: Family Photos, My Bank, Daily News"));
+    name_entry.set_placeholder_text(Some("Example: My Bank"));
     name_entry.add_css_class("hub-input");
     name_block.append(&name_lbl);
     name_block.append(&name_hint);
     name_block.append(&name_entry);
-    form.append(&name_block);
+    root.append(&name_block);
 
-    // Pin checkbox
-    let pin_check = CheckButton::with_label("Pin this new app to my desktop bar right away");
+    if let Some(raw) = prefill.map(str::trim).filter(|s| !s.is_empty()) {
+        if raw.contains('.') {
+            url_entry.set_text(raw);
+        } else {
+            let mut chars = raw.chars();
+            let cap = match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            };
+            name_entry.set_text(&cap);
+        }
+    }
+
+    let pin_check = CheckButton::with_label("Pin to my desktop bar");
     pin_check.set_active(true);
-    form.append(&pin_check);
+    root.append(&pin_check);
 
-    // Inline feedback box (hidden until needed)
-    let feedback_box = GtkBox::new(Orientation::Horizontal, 8);
-    feedback_box.set_visible(false);
-    let feedback_label = Label::new(None);
-    feedback_label.set_xalign(0.0);
-    feedback_label.set_wrap(true);
-    feedback_box.append(&feedback_label);
-    form.append(&feedback_box);
+    // Inline error banner (hidden until validation error)
+    let error_box = GtkBox::new(Orientation::Horizontal, 8);
+    error_box.add_css_class("error-banner");
+    error_box.set_visible(false);
+    let error_lbl = Label::new(None);
+    error_lbl.set_xalign(0.0);
+    error_lbl.set_wrap(true);
+    error_box.append(&error_lbl);
+    root.append(&error_box);
 
-    // Footer row inside form: browser info + Create button
-    let action_row = GtkBox::new(Orientation::Horizontal, 12);
-    let browser = detect_best_browser();
-    let browser_note = if browser.is_chromium_family {
-        format!(
-            "Opens cleanly in its own {} app window (no extra tabs or clutter).",
-            browser.label
-        )
-    } else {
-        format!("Opens in a dedicated {} window.", browser.label)
-    };
-    let browser_lbl = Label::new(Some(&browser_note));
-    browser_lbl.add_css_class("field-hint");
-    browser_lbl.set_xalign(0.0);
-    browser_lbl.set_wrap(true);
-    browser_lbl.set_hexpand(true);
-    browser_lbl.set_valign(Align::Center);
-    action_row.append(&browser_lbl);
-
-    let create_btn = Button::with_label("Create WebApp");
-    create_btn.add_css_class("poiema-primary");
-    create_btn.set_valign(Align::Center);
-    action_row.append(&create_btn);
-    form.append(&action_row);
-
-    inner.append(&form);
-
-    // Wire starter chips to populate entries
+    // Starter chip wiring
     for &(label, url) in WEBAPP_STARTERS {
         let chip = Button::with_label(label);
         chip.add_css_class("starter-chip");
-        let u_entry = url_entry.clone();
-        let n_entry = name_entry.clone();
+        let u_e = url_entry.clone();
+        let n_e = name_entry.clone();
         chip.connect_clicked(move |_| {
-            u_entry.set_text(url);
-            n_entry.set_text(label);
+            u_e.set_text(url);
+            n_e.set_text(label);
         });
-        chips_row.append(&chip);
+        chips_flow.insert(&chip, -1);
     }
 
-    // Wire submit action (button click or Enter key)
-    let trigger_submit = {
+    // Action row
+    let action_row = GtkBox::new(Orientation::Horizontal, 10);
+    action_row.set_halign(Align::End);
+    action_row.set_margin_top(4);
+
+    let cancel_btn = Button::with_label("Cancel");
+    cancel_btn.add_css_class("poiema-secondary");
+    {
+        let dlg = dialog.clone();
+        cancel_btn.connect_clicked(move |_| dlg.close());
+    }
+    action_row.append(&cancel_btn);
+
+    let add_btn = Button::with_label("Add App");
+    add_btn.add_css_class("poiema-primary");
+    action_row.append(&add_btn);
+    root.append(&action_row);
+
+    let submit = {
         let ctrl = Rc::clone(controller);
-        let u_entry = url_entry.clone();
-        let n_entry = name_entry.clone();
+        let u_e = url_entry.clone();
+        let n_e = name_entry.clone();
         let pin = pin_check.clone();
+        let err_b = error_box.clone();
+        let err_l = error_lbl.clone();
+        let dlg = dialog.clone();
         move || {
+            let url_str = u_e.text().to_string();
+            if let Err(msg) = webapp::normalize_url(&url_str) {
+                err_l.set_text(&msg);
+                err_b.set_visible(true);
+                u_e.grab_focus();
+                return;
+            }
+            err_b.set_visible(false);
             ctrl.create_webapp(
-                n_entry.text().to_string(),
-                u_entry.text().to_string(),
+                n_e.text().to_string(),
+                url_str,
                 None,
                 None,
                 pin.is_active(),
             );
+            dlg.close();
         }
     };
 
     {
-        let submit = trigger_submit.clone();
-        create_btn.connect_clicked(move |_| submit());
+        let s = submit.clone();
+        add_btn.connect_clicked(move |_| s());
     }
     {
-        let submit = trigger_submit.clone();
-        url_entry.connect_activate(move |_| submit());
+        let s = submit.clone();
+        url_entry.connect_activate(move |_| s());
     }
     {
-        let submit = trigger_submit;
-        name_entry.connect_activate(move |_| submit());
+        let s = submit;
+        name_entry.connect_activate(move |_| s());
     }
 
-    scroll.set_child(Some(&inner));
-
-    let root = GtkBox::new(Orientation::Vertical, 0);
-    root.set_vexpand(true);
-    root.append(&scroll);
-
-    WebAppCreatorWidgets {
-        root,
-        url_entry,
-        name_entry,
-        create_btn,
-        feedback_box,
-        feedback_label,
-    }
+    dialog.set_child(Some(&root));
+    dialog.present();
+    url_entry.grab_focus();
 }

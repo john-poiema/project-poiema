@@ -3,7 +3,7 @@ name = "poiema-app-hub"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Plain-English software store and Website-to-WebApp creator for Project Poiema"
+description = "Unified Project Poiema Home Start-Menu, plain-English app hub, and Website-to-WebApp creator"
 
 [dependencies]
 gtk4 = { version = "0.9", features = ["v4_10"] }

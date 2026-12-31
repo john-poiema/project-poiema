@@ -1,62 +1,79 @@
-window.poiema-window {
+/* Project Poiema Home — Calm Light & Dark GTK4 Start-Menu Styling */
+
+window.poiema-window,
+window.poiema-dialog {
     background-color: #f4f7fb;
-    color: #162436;
+    color: #0f2942;
+}
+
+window.poiema-window.poiema-menu-popup {
+    background-color: transparent;
+}
+
+window.poiema-window.poiema-menu-popup .poiema-menu-frame {
+    background-color: #f4f7fb;
+    border: 1px solid #c7d8ec;
+    border-radius: 16px;
 }
 
 .hub-header {
     background-color: #ffffff;
     border-bottom: 1px solid #d8e2ee;
-    padding: 14px 22px;
+    padding: 12px 16px;
 }
 
 .hub-title {
-    font-size: 24px;
+    font-size: 18px;
     font-weight: 800;
     color: #0f2942;
 }
 
-.hub-subtitle {
-    font-size: 14px;
-    color: #4a607a;
-}
-
 .nav-bar {
     background-color: #e9f0f8;
+    border: 1px solid #d8e2ee;
     border-radius: 12px;
-    padding: 4px;
+    padding: 3px;
 }
 
 button.nav-tab {
     background-image: none;
     background-color: transparent;
-    color: #274059;
-    font-size: 15px;
+    color: #4a607a;
+    font-size: 14px;
     font-weight: 700;
     border: none;
     border-radius: 9px;
-    padding: 9px 18px;
+    padding: 7px 14px;
     box-shadow: none;
 }
 
 button.nav-tab:hover {
-    background-color: rgba(255, 255, 255, 0.7);
+    color: #0f2942;
+    background-color: rgba(255, 255, 255, 0.55);
 }
 
 button.nav-tab.active-tab {
     background-color: #ffffff;
     color: #0f2942;
+    border-bottom: 3px solid #1565c0;
     box-shadow: 0 1px 3px rgba(15, 41, 66, 0.12);
+}
+
+.search-strip {
+    background-color: #f4f7fb;
+    border-bottom: 1px solid #d8e2ee;
+    padding: 10px 16px;
 }
 
 entry.hub-search,
 entry.hub-input {
     background-color: #ffffff;
     color: #0f2942;
-    border: 2px solid #cbd7e6;
-    border-radius: 10px;
-    padding: 8px 12px;
-    font-size: 15px;
-    min-height: 42px;
+    border: 2px solid #c7d8ec;
+    border-radius: 11px;
+    padding: 6px 12px;
+    font-size: 14px;
+    min-height: 38px;
 }
 
 entry.hub-search:focus-within,
@@ -64,129 +81,127 @@ entry.hub-input:focus-within {
     border-color: #1565c0;
 }
 
-button.cat-pill {
-    background-image: none;
-    background-color: #ffffff;
-    color: #233b54;
-    border: 1px solid #cbd7e6;
-    border-radius: 999px;
-    padding: 6px 13px;
-    font-size: 13px;
-    font-weight: 700;
-    box-shadow: none;
-}
-
-button.cat-pill:hover {
-    background-color: #eef5fd;
-    border-color: #90b8e8;
-}
-
-button.cat-pill.active-pill {
-    background-color: #1565c0;
-    color: #ffffff;
-    border-color: #1565c0;
-}
-
-.section-heading {
-    font-size: 18px;
-    font-weight: 700;
-    color: #0f2942;
-}
-
-.section-note {
-    font-size: 14px;
-    color: #4a607a;
-}
-
-.app-card {
+.list-card {
     background-color: #ffffff;
     border: 1px solid #d8e2ee;
     border-radius: 14px;
-    padding: 14px 16px;
 }
 
-.app-card:hover {
-    border-color: #b5cbe3;
+.list-row-sep {
+    border-top: 1px solid #e4ecf5;
+}
+
+.app-row {
+    background-color: transparent;
+}
+
+button.row-open-btn {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    border-radius: 10px;
+    box-shadow: none;
+    padding: 10px 14px;
+}
+
+button.row-open-btn:hover {
+    background-color: #f3f8ff;
 }
 
 .icon-tile {
-    background-color: #e8f1fb;
-    border-radius: 12px;
-    min-width: 52px;
-    min-height: 52px;
-    padding: 4px;
+    background-color: transparent;
+    border-radius: 10px;
+    min-width: 42px;
+    min-height: 42px;
 }
 
-.icon-tile image {
-    color: #1565c0;
+.symbolic-tile {
+    border-radius: 11px;
+    min-width: 42px;
+    min-height: 42px;
+}
+
+.symbolic-tile image {
+    color: #ffffff;
 }
 
 .monogram-tile {
-    border-radius: 12px;
-    min-width: 52px;
-    min-height: 52px;
+    border-radius: 11px;
+    min-width: 42px;
+    min-height: 42px;
 }
 
 .monogram-letter {
-    font-size: 24px;
+    font-size: 19px;
     font-weight: 800;
     color: #ffffff;
 }
 
 .card-title {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
     color: #0f2942;
 }
 
-.card-summary {
-    font-size: 14px;
-    font-weight: 500;
-    color: #233b54;
-}
-
 .card-detail {
     font-size: 13px;
-    color: #526780;
+    color: #4a607a;
 }
 
-.badge-installed {
-    background-color: #dcfce7;
-    color: #166534;
-    border-radius: 999px;
-    padding: 3px 10px;
-    font-size: 12px;
-    font-weight: 700;
+.section-heading {
+    font-size: 17px;
+    font-weight: 800;
+    color: #0f2942;
 }
 
-.badge-webapp {
-    background-color: #fef3c7;
-    color: #92400e;
-    border-radius: 999px;
-    padding: 3px 10px;
-    font-size: 12px;
-    font-weight: 700;
+.section-note {
+    font-size: 13px;
+    color: #4a607a;
 }
 
-.badge-system {
-    background-color: #e2e8f0;
-    color: #334155;
-    border-radius: 999px;
-    padding: 3px 10px;
-    font-size: 12px;
-    font-weight: 700;
+/* Discreet 40x40 ghost icon buttons for ★ Pin and Trash Remove */
+button.ghost-icon-btn {
+    background-image: none;
+    background-color: transparent;
+    color: #64748b;
+    border: none;
+    border-radius: 10px;
+    box-shadow: none;
+    font-size: 18px;
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+}
+
+button.ghost-icon-btn:hover {
+    background-color: #eef4fb;
+    color: #0f2942;
+}
+
+button.ghost-icon-btn.is-pinned {
+    color: #c48f00;
+}
+
+button.ghost-icon-btn.is-pinned:hover {
+    background-color: #fef9e7;
+    color: #a16207;
+}
+
+button.ghost-icon-btn.is-remove:hover {
+    background-color: #fee2e2;
+    color: #b91c1c;
 }
 
 button.poiema-primary {
     background-image: none;
     background-color: #1565c0;
     color: #ffffff;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     border: none;
     border-radius: 10px;
-    padding: 9px 18px;
-    min-width: 96px;
+    padding: 8px 15px;
+    min-height: 36px;
     box-shadow: none;
 }
 
@@ -203,11 +218,12 @@ button.poiema-secondary {
     background-image: none;
     background-color: #eef4fb;
     color: #0f2942;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 700;
     border: 1px solid #c7d8ec;
     border-radius: 10px;
-    padding: 8px 14px;
+    padding: 7px 13px;
+    min-height: 36px;
     box-shadow: none;
 }
 
@@ -215,48 +231,38 @@ button.poiema-secondary:hover {
     background-color: #e1ecf9;
 }
 
-button.poiema-pinned {
+button.cat-pill {
     background-image: none;
-    background-color: #fef9e7;
-    color: #8a5a00;
-    font-size: 14px;
+    background-color: #ffffff;
+    color: #0f2942;
+    border: 1px solid #c7d8ec;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
     font-weight: 700;
-    border: 1px solid #d4af37;
-    border-radius: 10px;
-    padding: 8px 14px;
     box-shadow: none;
 }
 
-button.poiema-pinned:hover {
-    background-color: #fdf2c7;
+button.cat-pill:hover {
+    background-color: #eef5fd;
+    border-color: #1565c0;
 }
 
-button.poiema-danger {
-    background-image: none;
-    background-color: #fff5f5;
-    color: #991b1b;
-    font-size: 14px;
-    font-weight: 600;
-    border: 1px solid #fecaca;
-    border-radius: 10px;
-    padding: 8px 14px;
-    box-shadow: none;
-}
-
-button.poiema-danger:hover {
-    background-color: #fee2e2;
-    border-color: #f87171;
+button.cat-pill.active-pill {
+    background-color: #1565c0;
+    color: #ffffff;
+    border-color: #1565c0;
 }
 
 button.starter-chip {
     background-image: none;
-    background-color: #f8fafd;
+    background-color: #f4f7fb;
     color: #1565c0;
-    font-size: 14px;
-    font-weight: 600;
+    font-size: 12px;
+    font-weight: 700;
     border: 1px solid #c7d8ec;
     border-radius: 999px;
-    padding: 6px 14px;
+    padding: 5px 12px;
     box-shadow: none;
 }
 
@@ -265,57 +271,53 @@ button.starter-chip:hover {
     border-color: #1565c0;
 }
 
-.form-card {
+.safety-card {
     background-color: #ffffff;
     border: 1px solid #d8e2ee;
-    border-radius: 14px;
-    padding: 20px 22px;
+    border-radius: 12px;
+    padding: 10px 14px;
+}
+
+.shield-icon {
+    color: #15803d;
 }
 
 .field-label {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
     color: #0f2942;
 }
 
 .field-hint {
-    font-size: 13px;
-    color: #526780;
-}
-
-.info-banner {
-    background-color: #eef6ff;
-    border: 1px solid #c5dcf7;
-    border-radius: 12px;
-    padding: 12px 16px;
+    font-size: 12px;
+    color: #4a607a;
 }
 
 .error-banner {
     background-color: #fef2f2;
     border: 1px solid #fecaca;
-    border-radius: 12px;
-    padding: 12px 16px;
+    border-radius: 10px;
+    padding: 10px 12px;
     color: #991b1b;
 }
 
-.success-banner {
-    background-color: #f0fdf4;
-    border: 1px solid #bbf7d0;
+.empty-state {
+    background-color: #ffffff;
+    border: 1px dashed #c7d8ec;
     border-radius: 12px;
-    padding: 12px 16px;
-    color: #166534;
+    padding: 14px 16px;
 }
 
 .hub-footer {
     background-color: #ffffff;
     border-top: 1px solid #d8e2ee;
-    padding: 10px 22px;
+    padding: 8px 16px;
 }
 
 .status-text {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    color: #334e68;
+    color: #4a607a;
 }
 
 button.quiet-link {
@@ -324,18 +326,130 @@ button.quiet-link {
     color: #1565c0;
     border: none;
     box-shadow: none;
-    font-size: 13px;
-    font-weight: 600;
-    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 6px;
 }
 
 button.quiet-link:hover {
     text-decoration: underline;
 }
 
-.empty-state {
-    background-color: #ffffff;
-    border: 1px dashed #cbd7e6;
-    border-radius: 14px;
-    padding: 28px 24px;
+button.quiet-muted-link {
+    background-image: none;
+    background-color: transparent;
+    color: #4a607a;
+    border: none;
+    box-shadow: none;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 6px;
+}
+
+button.quiet-muted-link:hover {
+    color: #1565c0;
+    text-decoration: underline;
+}
+
+/* ==================== Project Poiema Dark Mode ==================== */
+window.poiema-dark,
+window.poiema-dark .poiema-menu-frame,
+window.poiema-dark .search-strip {
+    background-color: #111926;
+    color: #f1f5f9;
+    border-color: #2a3950;
+}
+
+window.poiema-dark .hub-header,
+window.poiema-dark .list-card,
+window.poiema-dark .safety-card,
+window.poiema-dark .empty-state,
+window.poiema-dark .hub-footer {
+    background-color: #182233;
+    border-color: #2a3950;
+    color: #f1f5f9;
+}
+
+window.poiema-dark .list-row-sep {
+    border-top-color: #25344b;
+}
+
+window.poiema-dark .hub-title,
+window.poiema-dark .card-title,
+window.poiema-dark .section-heading,
+window.poiema-dark .field-label {
+    color: #f1f5f9;
+}
+
+window.poiema-dark .card-detail,
+window.poiema-dark .section-note,
+window.poiema-dark .field-hint,
+window.poiema-dark .status-text,
+window.poiema-dark button.quiet-muted-link {
+    color: #a3b6cc;
+}
+
+window.poiema-dark .nav-bar {
+    background-color: #0e1520;
+    border-color: #2a3950;
+}
+
+window.poiema-dark button.nav-tab {
+    color: #a3b6cc;
+}
+
+window.poiema-dark button.nav-tab.active-tab {
+    background-color: #182233;
+    color: #f1f5f9;
+}
+
+window.poiema-dark entry.hub-search,
+window.poiema-dark entry.hub-input {
+    background-color: #182233;
+    color: #f1f5f9;
+    border-color: #374b68;
+}
+
+window.poiema-dark button.row-open-btn:hover {
+    background-color: #1f2d44;
+}
+
+window.poiema-dark button.poiema-secondary,
+window.poiema-dark button.cat-pill,
+window.poiema-dark button.starter-chip {
+    background-color: #223047;
+    color: #f1f5f9;
+    border-color: #374b68;
+}
+
+window.poiema-dark button.poiema-secondary:hover,
+window.poiema-dark button.cat-pill:hover {
+    background-color: #2c3e5a;
+}
+
+window.poiema-dark button.cat-pill.active-pill {
+    background-color: #1565c0;
+    color: #ffffff;
+    border-color: #1565c0;
+}
+
+window.poiema-dark button.quiet-link {
+    color: #60a5fa;
+}
+
+window.poiema-dark .shield-icon {
+    color: #4ade80;
+}
+
+window.poiema-dark button.ghost-icon-btn {
+    color: #94a3b8;
+}
+
+window.poiema-dark button.ghost-icon-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #f1f5f9;
+}
+
+window.poiema-dark button.ghost-icon-btn.is-pinned {
+    color: #eab308;
 }

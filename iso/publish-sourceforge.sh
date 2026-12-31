@@ -192,7 +192,7 @@ Confirm the output matches \`${ACTUAL_SHA}\`.
 - **Automatic Rollbacks (Greenboot)** — automatically rolls back after 3 failed boots if an update ever prevents the login screen from starting.
 - **Verified Updates (Cosign)** — ships signature verification policy by default so every update is cryptographically verified.
 - **Easy Read & Familiar Layouts** — switch anytime between Easy Read, Breeze (Windows-like), Ember (Ubuntu-like), and Horizon (macOS-like).
-- **Plain-English App Hub & Welcome** — install everyday apps and WebApps without touching a terminal.
+- **Unified Poiema Home Menu & Welcome** — open Files, Settings, your installed apps, curated everyday apps, and website apps from one calm Start-Menu popup (with **Poiema App Store** for everything else), without touching a terminal.
 
 Source code, issue tracker, and full documentation: https://github.com/john-poiema/project-poiema
 EOF

@@ -27,13 +27,13 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Category::All => "All Popular",
+            Category::All => "Popular",
             Category::StayInTouch => "Stay in Touch",
             Category::BrowseAndWatch => "Web & Video",
             Category::WriteAndOrganize => "Write & Docs",
             Category::PhotosAndCreativity => "Photos",
             Category::GamesAndRelax => "Games & Books",
-            Category::HelpAndTools => "Help & Tools",
+            Category::HelpAndTools => "Tools",
         }
     }
 
@@ -474,6 +474,115 @@ pub const WEBAPP_STARTERS: &[(&str, &str)] = &[
     ("Weather.com", "https://weather.com"),
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComputerActionKind {
+    Files,
+    Settings,
+    Wallpaper,
+    Layout,
+    Accounts,
+    RemoteHelp,
+    Backups,
+    Welcome,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct ComputerAction {
+    pub kind: ComputerActionKind,
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub icon_name: &'static str,
+    pub accent_hex: &'static str,
+    pub keywords: &'static [&'static str],
+}
+
+pub const COMPUTER_ACTIONS: &[ComputerAction] = &[
+    ComputerAction {
+        kind: ComputerActionKind::Files,
+        name: "Files & Photos",
+        summary: "Documents, pictures, and cloud folders",
+        icon_name: "poiema-files",
+        accent_hex: "#0369A1",
+        keywords: &["files", "folders", "documents", "photos", "pictures", "downloads", "usb"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Settings,
+        name: "Settings",
+        summary: "Text size, Wi-Fi, sound, and printers",
+        icon_name: "poiema-settings",
+        accent_hex: "#1D4ED8",
+        keywords: &["settings", "wifi", "wi-fi", "internet", "printer", "sound", "volume", "display", "text", "bluetooth"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Wallpaper,
+        name: "Wallpaper",
+        summary: "Change your desktop background picture in Settings",
+        icon_name: "poiema-settings",
+        accent_hex: "#1D4ED8",
+        keywords: &["wallpaper", "wallpapers", "background", "backdrop", "desktop", "picture", "screen"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Layout,
+        name: "Desktop Look",
+        summary: "Switch between Easy Read, Breeze, Ember, and Horizon",
+        icon_name: "poiema-layout-picker",
+        accent_hex: "#5B21B6",
+        keywords: &["layout", "look", "theme", "easy", "read", "breeze", "ember", "horizon", "taskbar", "dock"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Accounts,
+        name: "Online Accounts",
+        summary: "Connect Google, Outlook, or Nextcloud",
+        icon_name: "preferences-desktop-online-accounts",
+        accent_hex: "#1565C0",
+        keywords: &["account", "accounts", "google", "microsoft", "outlook", "nextcloud", "calendar", "sign"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::RemoteHelp,
+        name: "Get Remote Help",
+        summary: "Let a trusted family member see your screen",
+        icon_name: "com.rustdesk.RustDesk",
+        accent_hex: "#0F766E",
+        keywords: &["help", "remote", "support", "family", "screen", "share", "rustdesk", "fix"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Backups,
+        name: "Personal Backups",
+        summary: "Back up your personal files anytime",
+        icon_name: "org.gnome.DejaDup",
+        accent_hex: "#15803D",
+        keywords: &["backup", "backups", "protect", "restore", "drive", "safety", "deja"],
+    },
+    ComputerAction {
+        kind: ComputerActionKind::Welcome,
+        name: "Welcome Guide",
+        summary: "Reopen the Project Poiema setup guide",
+        icon_name: "poiema-welcome",
+        accent_hex: "#1565C0",
+        keywords: &["welcome", "guide", "start", "setup", "tour", "new"],
+    },
+];
+
+pub fn filter_computer_actions(query: &str) -> Vec<&'static ComputerAction> {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return Vec::new();
+    }
+    COMPUTER_ACTIONS
+        .iter()
+        .filter(|action| {
+            let haystack = format!(
+                "{} {} {}",
+                action.name,
+                action.summary,
+                action.keywords.join(" ")
+            )
+            .to_lowercase();
+            q.split_whitespace().all(|tok| haystack.contains(tok))
+        })
+        .collect()
+}
+
 pub fn filter_catalog(category: Category, query: &str) -> Vec<&'static CatalogEntry> {
     let trimmed = query.trim();
     CATALOG
@@ -518,5 +627,39 @@ mod tests {
                 entry.desktop_id()
             );
         }
+    }
+
+    #[test]
+    fn computer_actions_search_matches_plain_english() {
+        assert!(filter_computer_actions("").is_empty());
+
+        let printer_hits = filter_computer_actions("printer");
+        assert!(printer_hits
+            .iter()
+            .any(|a| a.kind == ComputerActionKind::Settings));
+
+        let wallpaper_hits = filter_computer_actions("wallpaper");
+        assert_eq!(wallpaper_hits.len(), 1);
+        assert_eq!(wallpaper_hits[0].kind, ComputerActionKind::Wallpaper);
+
+        let bg_hits = filter_computer_actions("background");
+        assert!(bg_hits
+            .iter()
+            .any(|a| a.kind == ComputerActionKind::Wallpaper));
+
+        let remote_hits = filter_computer_actions("remote help");
+        assert!(remote_hits
+            .iter()
+            .any(|a| a.kind == ComputerActionKind::RemoteHelp));
+
+        let layout_hits = filter_computer_actions("easy read");
+        assert!(layout_hits
+            .iter()
+            .any(|a| a.kind == ComputerActionKind::Layout));
+
+        let backup_hits = filter_computer_actions("backup");
+        assert!(backup_hits
+            .iter()
+            .any(|a| a.kind == ComputerActionKind::Backups));
     }
 }

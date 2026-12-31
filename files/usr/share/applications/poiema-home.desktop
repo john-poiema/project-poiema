@@ -1,9 +1,12 @@
 [Desktop Entry]
 Type=Application
 Name=Poiema Home
-Comment=Your everyday Project Poiema hub
+GenericName=Home & Apps Menu
+Comment=Open Files, Settings, your installed apps, and everyday new apps from one calm menu
 Exec=/usr/bin/poiema-home
 Icon=poiema-home
 Terminal=false
 Categories=System;Utility;
+Keywords=home;start;menu;files;settings;apps;install;webapp;website;help;
+StartupNotify=true
 StartupWMClass=org.projectpoiema.Home

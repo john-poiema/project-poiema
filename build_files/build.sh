@@ -10,21 +10,91 @@ fi
 dnf5 install -y zram-generator
 dnf5 clean all
 
-# Theme core COSMIC apps to match Project Poiema's glossy sky-blue squircle icon family
-for app_pair in \
-  "com.system76.CosmicFiles.desktop:poiema-files" \
-  "com.system76.CosmicSettings.desktop:poiema-settings" \
-  "com.system76.CosmicTerm.desktop:poiema-terminal" \
-  "com.system76.CosmicEdit.desktop:poiema-text-editor" \
-  "com.system76.CosmicPlayer.desktop:poiema-player" \
-  "com.system76.CosmicScreenshot.desktop:poiema-screenshot" \
-  "com.system76.CosmicStore.desktop:poiema-app-store"; do
-  desktop_file="/usr/share/applications/${app_pair%%:*}"
-  icon_name="${app_pair#*:}"
-  if [ -f "${desktop_file}" ]; then
-    sed -i "s|^Icon=.*|Icon=${icon_name}|" "${desktop_file}"
-  fi
-done
+# Theme and rename core COSMIC apps to match Project Poiema's glossy sky-blue squircle icons and unified Poiema branding.
+# Section-aware so [Desktop Action ...] entries (e.g. "New Window") and Categories=COSMIC stay intact.
+python3 - <<'PYEOF'
+import glob
+import os
+import re
+
+CORE_APPS = {
+    "com.system76.CosmicFiles.desktop": ("poiema-files", "Poiema Files", None, None),
+    "com.system76.CosmicSettings.desktop": ("poiema-settings", "Poiema Settings", None, None),
+    "com.system76.CosmicTerm.desktop": ("poiema-terminal", "Poiema Terminal", None, None),
+    "com.system76.CosmicEdit.desktop": ("poiema-text-editor", "Poiema Text Editor", None, None),
+    "com.system76.CosmicPlayer.desktop": ("poiema-player", "Poiema Media Player", None, None),
+    "com.system76.CosmicScreenshot.desktop": ("poiema-screenshot", "Poiema Screenshot", None, None),
+    "com.system76.CosmicStore.desktop": (
+        "poiema-app-store",
+        "Poiema App Store",
+        "Full App Store",
+        "Browse and install all Flatpak and Linux applications",
+    ),
+    "com.system76.CosmicAppLibrary.desktop": ("poiema-launcher", "Poiema Apps", None, None),
+    "com.system76.CosmicAppletAppLibrary.desktop": ("poiema-launcher", "Poiema Apps", None, None),
+}
+
+def rewrite_desktop_entry(path, spec):
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.readlines()
+
+    in_entry = False
+    out = []
+    icon, name, generic, comment = spec if spec else (None, None, None, None)
+
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_entry = stripped == "[Desktop Entry]"
+            out.append(line)
+            continue
+
+        if in_entry:
+            if icon and line.startswith("Icon="):
+                out.append(f"Icon={icon}\n")
+                continue
+            if name and line.startswith("Name="):
+                out.append(f"Name={name}\n")
+                continue
+            if name and re.match(r"^Name\[en[^\]]*\]=", line):
+                prefix = line.split("=", 1)[0]
+                out.append(f"{prefix}={name}\n")
+                continue
+            if generic and line.startswith("GenericName="):
+                out.append(f"GenericName={generic}\n")
+                continue
+            if generic and re.match(r"^GenericName\[en[^\]]*\]=", line):
+                prefix = line.split("=", 1)[0]
+                out.append(f"{prefix}={generic}\n")
+                continue
+            if comment and line.startswith("Comment="):
+                out.append(f"Comment={comment}\n")
+                continue
+            if comment and re.match(r"^Comment\[en[^\]]*\]=", line):
+                prefix = line.split("=", 1)[0]
+                out.append(f"{prefix}={comment}\n")
+                continue
+
+            # Fallback rebrand for any other COSMIC desktop app or untouched GenericName/Comment
+            if not name and re.match(r"^(Name|Name\[en[^\]]*\])=COSMIC\b", line):
+                out.append(re.sub(r"=COSMIC\b", "=Poiema", line, count=1))
+                continue
+            if not generic and re.match(r"^(GenericName|GenericName\[en[^\]]*\])=.*COSMIC\b", line):
+                out.append(re.sub(r"\bCOSMIC\b", "Poiema", line))
+                continue
+            if not comment and re.match(r"^(Comment|Comment\[en[^\]]*\])=.*COSMIC\b", line):
+                out.append(re.sub(r"\bCOSMIC\b", "Poiema", line))
+                continue
+
+        out.append(line)
+
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.writelines(out)
+
+for path in sorted(glob.glob("/usr/share/applications/com.system76.Cosmic*.desktop")):
+    fname = os.path.basename(path)
+    rewrite_desktop_entry(path, CORE_APPS.get(fname))
+PYEOF
 
 # Move COSMIC Settings into COSMIC App Library's built-in "System" folder
 # (redundant on the top-level Home screen / bar since Settings lives in Poiema Home).

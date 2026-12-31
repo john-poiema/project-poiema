@@ -65,8 +65,8 @@ Poiema takes its name from the Greek word for a work of craftsmanship: calm, rea
 Key Highlights (Alpha 7):
 - Unbreakable by design: Atomic image-based updates with Greenboot automatic rollbacks (rolls back automatically after 3 failed boots with a calm recovery notice) and enforced Cosign cryptographic signature verification.
 - Four switchable desktop layouts: Flagship Easy Read layout (large labeled favorites bar, weather with optional manual town picker, crisp high-contrast icons), plus familiar Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) presets.
-- Cohesive custom icons & contrast-aware theming: Unified glossy icon family across Poiema and core COSMIC apps (Files, Settings, Terminal, Text Editor, Media Player, COSMIC Store, Screenshot) paired with handcrafted Project Poiema Light/Dark wallpapers and automatic WCAG AA/AAA panel contrast adjustment.
-- Plain-English software & setup: Guided Welcome app, Poiema Home (with Settings neatly organized in Apps -> System), and native Rust + GTK4 Poiema App Hub for everyday Flatpak apps and desktop WebApps — no terminal required.
+- Cohesive Poiema apps, icons & contrast-aware theming: Unified glossy icon family and consistent Poiema naming across all core desktop apps (Poiema App Store, Poiema Files, Poiema Settings, Poiema Terminal, Poiema Text Editor, Poiema Media Player, Poiema Screenshot, and Poiema Apps) paired with handcrafted Project Poiema Light/Dark wallpapers and automatic WCAG AA/AAA panel contrast adjustment.
+- Unified Poiema Home Start-Menu & guided setup: Native Rust + GTK4 Poiema Home popup combining Files, Settings, Wallpaper search, your installed apps, curated everyday Flatpaks, website apps, and access to the full Poiema App Store — plus a guided Welcome app, no terminal required.
 - Boot-verified Live + Installable USB ISO: Try the full COSMIC desktop safely from USB, then install with the guided Anaconda installer (Btrfs zstd compression, dual-boot EFI safe, Fedora 45 installer verified).
 
 Source code, documentation, and issue tracker:
@@ -80,8 +80,8 @@ Enforced Cosign cryptographic verification for all OS installs and updates
 Easy Read flagship layout designed for seniors and low-vision users
 Switchable Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) layouts
 Curated Project Poiema Light/Dark wallpapers with automatic WCAG AA/AAA contrast theming
-Unified custom icon family across Poiema apps and core COSMIC apps
-Plain-English Poiema App Hub for Flatpak apps and WebApps
+Unified Poiema icons and branding across all core desktop apps (including Poiema App Store, Files, and Settings)
+Unified native Rust + GTK4 Poiema Home Start-Menu for files, settings, everyday Flatpaks, and website apps
 Guided first-run Welcome app with online account and backup setup
 QEMU-verified UEFI Live + Installable USB ISO with Btrfs zstd compression and dual-boot safety
 ```
