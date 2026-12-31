@@ -307,15 +307,16 @@ fi
 # for /dev/dri/card* DRM master on tty1 (Red Hat Bugzilla #2531653 / #2549227).
 systemctl mask kmsconvt@tty1.service || true
 
-# Ensure the configured COSMIC wallpaper path exists so cosmic-bg renders a wallpaper
-# instead of falling back to a flat gray background.
-if [[ ! -f /usr/share/backgrounds/poiema/poiema-day.png ]]; then
-  mkdir -p /usr/share/backgrounds/poiema
-  if [[ -f /usr/share/poiema/splash/splash-bg-4k.png ]]; then
-    ln -sf /usr/share/poiema/splash/splash-bg-4k.png /usr/share/backgrounds/poiema/poiema-day.png
-  elif [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
-    ln -sf /usr/share/backgrounds/poiema/8cec96f2.jpeg /usr/share/backgrounds/poiema/poiema-day.png
-  fi
+# Ensure the live desktop uses an opaque daytime wallpaper if poiema-day.png is not present.
+if [[ ! -f /usr/share/backgrounds/poiema/poiema-day.png && -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
+  for bg_cfg in \
+    /etc/skel/.config/cosmic/com.system76.CosmicBackground/v1/all \
+    /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all; do
+    if [[ -f "${bg_cfg}" ]]; then
+      sed -i 's|/usr/share/backgrounds/poiema/poiema-day.png|/usr/share/backgrounds/poiema/8cec96f2.jpeg|g' "${bg_cfg}"
+    fi
+  done
+  chown liveuser:liveuser /home/liveuser/.config/cosmic/com.system76.CosmicBackground/v1/all || true
 fi
 
 # VM-only diagnostic reporter for CI UEFI QEMU smoke-boot verification of the live ISO.
