@@ -28,7 +28,7 @@ To guarantee that live-USB conveniences (`liveuser`, passwordless `sudo`, `greet
 Trigger **Actions → Build Live Installable ISO → Run workflow** (`.github/workflows/build-iso.yml`) with:
 
 - `image_tag`: Published GHCR tag to build from (default: `latest`).
-- `release_tag`: **New** GitHub Release tag to create (e.g., `alpha-7`).
+- `release_tag`: **New** GitHub Release tag to create (e.g., `alpha-8`).
 - `offline_payload`:
   - `false` (default): Compact ISO (~2.5–3.5 GiB). Installs the clean image from GHCR over Wi-Fi/Ethernet.
   - `true`: Embeds the clean container image inside the ISO's `containers-storage` for fully offline installs (larger ISO).

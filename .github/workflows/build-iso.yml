@@ -9,9 +9,9 @@ on:
         default: "latest"
         type: string
       release_tag:
-        description: "New GitHub Release tag to create (e.g., alpha-7)"
+        description: "New GitHub Release tag to create (e.g., alpha-8)"
         required: true
-        default: "alpha-7"
+        default: "alpha-8"
         type: string
       offline_payload:
         description: "Embed full OS payload in ISO for offline installs (larger ISO)"
