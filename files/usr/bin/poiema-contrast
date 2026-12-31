@@ -1495,9 +1495,39 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     apply_decision(decision)
+    if (
+        desktop == "cosmic"
+        and prev_env
+        and opts["wallpaper"] is None
+        and not os.environ.get("POIEMA_CONTRAST_NO_BG_RELOAD")
+    ):
+        reload_cosmic_bg()
     if opts["json"]:
         print_decision(decision, as_json=True)
     return 0
+
+
+def reload_cosmic_bg() -> None:
+    """Respawn cosmic-bg via cosmic-session so wallpaper changes draw immediately.
+
+    Works around cosmic-bg 1.12's fading-subsurface bug (missing parent surface
+    commit in new_fading_surface) where config updates update contrast but leave
+    the previously rendered wallpaper frozen on screen.
+    """
+    if not _which_fast("pkill"):
+        return
+    try:
+        import subprocess
+
+        subprocess.run(
+            ["pkill", "-u", str(os.getuid()), "-x", "cosmic-bg"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=False,
+        )
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

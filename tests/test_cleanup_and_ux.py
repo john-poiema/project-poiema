@@ -205,6 +205,61 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
             self.assertTrue((wp_dir / fname).is_file(), f"Missing Poiema wallpaper: {fname}")
             self.assertIn(fname, build_sh)
 
+    def test_themed_cosmic_apps_settings_folder_and_bg_reload(self):
+        icons_root = REPO_ROOT / "files" / "usr" / "share" / "icons" / "hicolor"
+        for icon_name in (
+            "poiema-files",
+            "poiema-settings",
+            "poiema-terminal",
+            "poiema-text-editor",
+            "poiema-player",
+            "poiema-app-store",
+            "poiema-app-hub",
+            "poiema-layout-picker",
+        ):
+            for sz in (64, 128, 256, 512):
+                png = icons_root / f"{sz}x{sz}" / "apps" / f"{icon_name}.png"
+                self.assertTrue(png.is_file(), f"Missing icon PNG: {png}")
+                self.assertEqual(png.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+        self.assertTrue((icons_root / "scalable" / "apps" / "poiema-screenshot.svg").is_file())
+
+        build_sh = (REPO_ROOT / "build_files" / "build.sh").read_text(encoding="utf-8")
+        for mapping in (
+            "com.system76.CosmicFiles.desktop:poiema-files",
+            "com.system76.CosmicSettings.desktop:poiema-settings",
+            "com.system76.CosmicTerm.desktop:poiema-terminal",
+            "com.system76.CosmicEdit.desktop:poiema-text-editor",
+            "com.system76.CosmicPlayer.desktop:poiema-player",
+            "com.system76.CosmicScreenshot.desktop:poiema-screenshot",
+            "com.system76.CosmicStore.desktop:poiema-app-store",
+        ):
+            self.assertIn(mapping, build_sh)
+
+        # Settings moved into COSMIC App Library's System folder & removed from pinned favorites
+        self.assertIn("Categories=COSMIC;System;Settings;", build_sh)
+        skel_favs = (
+            REPO_ROOT / "files" / "etc" / "skel" / ".config" / "cosmic" / "com.system76.CosmicAppList" / "v1" / "favorites"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("com.system76.CosmicSettings", skel_favs)
+        live_sh = (REPO_ROOT / "iso" / "build-live.sh").read_text(encoding="utf-8")
+        self.assertNotIn('"com.system76.CosmicSettings"', live_sh)
+
+        # Wallpaper redraw workaround: poiema-contrast & poiema-apply-theme reload cosmic-bg
+        contrast_py = (REPO_ROOT / "files" / "usr" / "bin" / "poiema-contrast").read_text(encoding="utf-8")
+        self.assertIn("def reload_cosmic_bg()", contrast_py)
+        self.assertIn("reload_cosmic_bg()", contrast_py)
+        apply_theme = (REPO_ROOT / "files" / "usr" / "bin" / "poiema-apply-theme").read_text(encoding="utf-8")
+        self.assertIn("pkill -x cosmic-bg", apply_theme)
+
+        # Power symbolic SVGs use filled geometry (no stroke) for GTK 4.24
+        for variant in ("charcoal", "white"):
+            svg = (
+                REPO_ROOT / "files" / "usr" / "share" / "icons" / "poiema" / "symbolic" / variant / "system-shutdown-symbolic.svg"
+            ).read_text(encoding="utf-8")
+            self.assertNotIn("stroke=", svg)
+            self.assertIn("fill=", svg)
+
 
 if __name__ == "__main__":
     unittest.main()

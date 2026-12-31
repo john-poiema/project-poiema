@@ -241,6 +241,7 @@ gtk-update-icon-cache -f -t /usr/share/icons/hicolor || true
 rm -f /etc/skel/.config/autostart/poiema-welcome.desktop
 
 # Pin "Install Project Poiema" first in the live session's COSMIC favorites
+# (Settings is accessible from Poiema Home and Apps -> System).
 mkdir -p /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1
 cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
 [
@@ -248,7 +249,6 @@ cat > /etc/skel/.config/cosmic/com.system76.CosmicAppList/v1/favorites <<'EOF'
     "poiema-home",
     "com.system76.CosmicFiles",
     "poiema-app-hub",
-    "com.system76.CosmicSettings",
     "org.mozilla.firefox",
 ]
 EOF
@@ -356,7 +356,7 @@ if [[ -f /usr/share/backgrounds/poiema/8cec96f2.jpeg ]]; then
     source: Path("${wp_path}"),
     filter_by_theme: false,
     rotation_frequency: 3600,
-    transition_duration: 500,
+    transition_duration: 0,
     filter_method: Lanczos,
     scaling_mode: Zoom,
     sampling_method: Alphanumeric,

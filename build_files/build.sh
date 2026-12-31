@@ -10,9 +10,30 @@ fi
 dnf5 install -y zram-generator
 dnf5 clean all
 
-# Apply custom Project Poiema App Store icon to COSMIC Store
-if [ -f /usr/share/applications/com.system76.CosmicStore.desktop ]; then
-  sed -i 's/^Icon=.*/Icon=poiema-app-store/' /usr/share/applications/com.system76.CosmicStore.desktop
+# Theme core COSMIC apps to match Project Poiema's glossy sky-blue squircle icon family
+for app_pair in \
+  "com.system76.CosmicFiles.desktop:poiema-files" \
+  "com.system76.CosmicSettings.desktop:poiema-settings" \
+  "com.system76.CosmicTerm.desktop:poiema-terminal" \
+  "com.system76.CosmicEdit.desktop:poiema-text-editor" \
+  "com.system76.CosmicPlayer.desktop:poiema-player" \
+  "com.system76.CosmicScreenshot.desktop:poiema-screenshot" \
+  "com.system76.CosmicStore.desktop:poiema-app-store"; do
+  desktop_file="/usr/share/applications/${app_pair%%:*}"
+  icon_name="${app_pair#*:}"
+  if [ -f "${desktop_file}" ]; then
+    sed -i "s|^Icon=.*|Icon=${icon_name}|" "${desktop_file}"
+  fi
+done
+
+# Move COSMIC Settings into COSMIC App Library's built-in "System" folder
+# (redundant on the top-level Home screen / bar since Settings lives in Poiema Home).
+if [ -f /usr/share/applications/com.system76.CosmicSettings.desktop ]; then
+  if grep -q '^Categories=' /usr/share/applications/com.system76.CosmicSettings.desktop; then
+    sed -i 's|^Categories=.*|Categories=COSMIC;System;Settings;|' /usr/share/applications/com.system76.CosmicSettings.desktop
+  else
+    echo 'Categories=COSMIC;System;Settings;' >> /usr/share/applications/com.system76.CosmicSettings.desktop
+  fi
 fi
 
 # Remove stock COSMIC wallpapers so the wallpaper picker shows only Project Poiema's curated set
@@ -45,7 +66,7 @@ for mode_pair in \
     source: Path("${wp_path}"),
     filter_by_theme: false,
     rotation_frequency: 3600,
-    transition_duration: 500,
+    transition_duration: 0,
     filter_method: Lanczos,
     scaling_mode: Zoom,
     sampling_method: Alphanumeric,

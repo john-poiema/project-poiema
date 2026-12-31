@@ -83,8 +83,9 @@ elif command -v poiema-contrast >/dev/null 2>&1; then
     poiema-contrast --force --preset "$PRESET" || true
 fi
 
-# 4. Reload COSMIC panel and manage Easy Read custom bottom bar
+# 4. Reload COSMIC panel & background daemon and manage Easy Read custom bottom bar
 pkill -x cosmic-panel 2>/dev/null || true
+pkill -x cosmic-bg 2>/dev/null || true
 
 if [[ "$PRESET" == "easy-read" ]]; then
     mkdir -p "$AUTOSTART_DIR"

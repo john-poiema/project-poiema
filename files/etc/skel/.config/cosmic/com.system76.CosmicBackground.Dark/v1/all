@@ -3,7 +3,7 @@
     source: Path("/usr/share/backgrounds/poiema/9e0da3dc.jpeg"),
     filter_by_theme: false,
     rotation_frequency: 3600,
-    transition_duration: 500,
+    transition_duration: 0,
     filter_method: Lanczos,
     scaling_mode: Zoom,
     sampling_method: Alphanumeric,

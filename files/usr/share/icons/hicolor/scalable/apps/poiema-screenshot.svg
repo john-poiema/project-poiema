@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E7F4FF"/>
+      <stop offset="55%" stop-color="#F6FBFF"/>
+      <stop offset="100%" stop-color="#C8E4FB"/>
+    </linearGradient>
+    <linearGradient id="squircleStroke" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9BC7EE"/>
+      <stop offset="100%" stop-color="#6EA8DF"/>
+    </linearGradient>
+    <linearGradient id="camBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3E95E5"/>
+      <stop offset="50%" stop-color="#1E6CC2"/>
+      <stop offset="100%" stop-color="#11468A"/>
+    </linearGradient>
+    <linearGradient id="goldAccent" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFE37D"/>
+      <stop offset="55%" stop-color="#FBC02D"/>
+      <stop offset="100%" stop-color="#D98B10"/>
+    </linearGradient>
+    <radialGradient id="lensOuter" cx="38%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#89D8FF"/>
+      <stop offset="45%" stop-color="#1C6BC6"/>
+      <stop offset="85%" stop-color="#0B2D63"/>
+      <stop offset="100%" stop-color="#071B3D"/>
+    </radialGradient>
+    <radialGradient id="lensInner" cx="35%" cy="30%" r="60%">
+      <stop offset="0%" stop-color="#D4F2FF"/>
+      <stop offset="35%" stop-color="#2994EC"/>
+      <stop offset="100%" stop-color="#09214A"/>
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded Squircle Container -->
+  <rect x="40" y="40" width="432" height="432" rx="98" fill="url(#bgSky)" stroke="url(#squircleStroke)" stroke-width="8"/>
+  <rect x="46" y="46" width="420" height="420" rx="92" fill="none" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="4"/>
+  <path d="M 48,368 Q 256,332 464,368 L 464,380 Q 464,464 380,464 L 132,464 Q 48,464 48,380 Z" fill="#B5D8F7" fill-opacity="0.45"/>
+
+  <!-- Golden Viewfinder Corner Brackets -->
+  <g fill="none" stroke="url(#goldAccent)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 104,158 L 104,122 Q 104,104 122,104 L 158,104"/>
+    <path d="M 354,104 L 390,104 Q 408,104 408,122 L 408,158"/>
+    <path d="M 104,354 L 104,390 Q 104,408 122,408 L 158,408"/>
+    <path d="M 354,408 L 390,408 Q 408,408 408,390 L 408,354"/>
+  </g>
+
+  <!-- Glossy Sapphire Camera Body -->
+  <path d="M 196,154 L 316,154 Q 328,154 334,166 L 342,184 L 170,184 L 178,166 Q 184,154 196,154 Z"
+        fill="url(#camBody)" stroke="#0F3E7A" stroke-width="5"/>
+  <rect x="128" y="178" width="256" height="178" rx="34" fill="url(#camBody)" stroke="#0F3E7A" stroke-width="6"/>
+  <rect x="136" y="186" width="240" height="72" rx="26" fill="#FFFFFF" fill-opacity="0.16"/>
+
+  <!-- Lens Ring & Multi-Layered Sapphire Glass -->
+  <circle cx="256" cy="268" r="66" fill="url(#goldAccent)" stroke="#B56E08" stroke-width="4"/>
+  <circle cx="256" cy="268" r="54" fill="url(#lensOuter)"/>
+  <circle cx="256" cy="268" r="34" fill="url(#lensInner)"/>
+  <circle cx="240" cy="252" r="10" fill="#FFFFFF" fill-opacity="0.72"/>
+
+  <!-- Poiema Four-Point Starlight Flash Glint -->
+  <path d="M 346,198 L 351,214 L 367,219 L 351,224 L 346,240 L 341,224 L 325,219 L 341,214 Z" fill="#FFF7C2"/>
+  <path d="M 346,204 L 349,216 L 361,219 L 349,222 L 346,234 L 343,222 L 331,219 L 343,216 Z" fill="#FFFFFF"/>
+</svg>
