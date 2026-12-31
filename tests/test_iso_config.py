@@ -277,6 +277,19 @@ class TestPoiemaInstallableIso(unittest.TestCase):
         self.assertIn("poiema-install.svg", build_live)
         self.assertIn("live-welcome/icons", build_live)
         self.assertIn("easy_bar_running", build_live)
+        self.assertIn("/usr/share/applications/org.projectpoiema.LiveWelcome.desktop", build_live)
+        self.assertIn("StartupWMClass=org.projectpoiema.LiveWelcome", build_live)
+
+        welcome_desktop = configparser.ConfigParser(interpolation=None)
+        welcome_desktop.read(
+            REPO_ROOT / "files" / "usr" / "share" / "applications" / "poiema-welcome.desktop",
+            encoding="utf-8",
+        )
+        self.assertEqual(welcome_desktop.get("Desktop Entry", "Icon"), "poiema-welcome")
+        self.assertEqual(
+            welcome_desktop.get("Desktop Entry", "StartupWMClass"),
+            "org.projectpoiema.Welcome",
+        )
 
     def test_iso_containerfile_uses_build_live_and_cleans_temp(self):
         text = ISO_CONTAINERFILE.read_text(encoding="utf-8")

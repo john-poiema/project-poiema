@@ -202,6 +202,22 @@ mkdir -p /etc/xdg/autostart
 cp "${SCRIPT_DIR}/live-welcome/poiema-live-welcome.desktop" \
   /etc/xdg/autostart/poiema-live-welcome.desktop
 
+# Register a matching app_id desktop entry in /usr/share/applications so COSMIC
+# docks/panels (Horizon, Breeze, Ember) resolve the running Live Welcome window
+# to the poiema-welcome icon instead of a generic fallback icon.
+cat > /usr/share/applications/org.projectpoiema.LiveWelcome.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Welcome to Project Poiema
+Comment=Try Project Poiema safely or launch the guided installer
+Exec=/usr/bin/poiema-live-welcome
+Icon=poiema-welcome
+Terminal=false
+NoDisplay=true
+StartupNotify=true
+StartupWMClass=org.projectpoiema.LiveWelcome
+EOF
+
 # Hide duplicate stock liveinst launcher so users see one friendly "Install Project Poiema"
 for stock_desktop in \
   /usr/share/applications/liveinst.desktop \

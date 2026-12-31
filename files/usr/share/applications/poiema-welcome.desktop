@@ -6,3 +6,5 @@ Icon=poiema-welcome
 Terminal=false
 Type=Application
 Categories=System;Settings;
+StartupNotify=true
+StartupWMClass=org.projectpoiema.Welcome
