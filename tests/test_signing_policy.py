@@ -89,11 +89,17 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
             self.assertEqual(run.returncode, 0, f"install-signing-policy.sh failed: {run.stderr}")
 
             merged = json.loads(policy_file.read_text(encoding="utf-8"))
-            # Upstream Fedora rules must remain untouched
-            self.assertEqual(merged["default"], base_policy["default"])
+            # Top-level default must be `reject` so `bootc upgrade` with
+            # `--enforce-container-sigpolicy` accepts the policy
+            self.assertEqual(merged["default"], [{"type": "reject"}])
+            # Upstream Fedora transport rules must remain untouched, with docker fallback
             self.assertEqual(
                 merged["transports"]["docker"]["registry.fedoraproject.org"],
                 base_policy["transports"]["docker"]["registry.fedoraproject.org"],
+            )
+            self.assertEqual(
+                merged["transports"]["docker"][""],
+                [{"type": "insecureAcceptAnything"}],
             )
             self.assertEqual(
                 merged["transports"]["docker-daemon"],
@@ -132,6 +138,7 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
             run = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(run.returncode, 0, run.stderr)
             merged = json.loads(etc_policy.read_text(encoding="utf-8"))
+            self.assertEqual(merged["default"], [{"type": "reject"}])
             self.assertIn("quay.io/fedora", merged["transports"]["docker"])
             self.assertEqual(merged["transports"]["docker"][EXPECTED_SCOPE][0]["type"], "sigstoreSigned")
 
@@ -142,7 +149,8 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
             run2 = subprocess.run([str(INSTALL_SCRIPT)], env=env, capture_output=True, text=True, check=False)
             self.assertEqual(run2.returncode, 0, run2.stderr)
             bootstrapped = json.loads(fresh_policy.read_text(encoding="utf-8"))
-            self.assertEqual(bootstrapped["default"], [{"type": "insecureAcceptAnything"}])
+            self.assertEqual(bootstrapped["default"], [{"type": "reject"}])
+            self.assertEqual(bootstrapped["transports"]["docker"][""], [{"type": "insecureAcceptAnything"}])
             self.assertEqual(bootstrapped["transports"]["docker"][EXPECTED_SCOPE][0]["type"], "sigstoreSigned")
 
     def test_containerfile_installs_key_and_runs_policy_script(self):

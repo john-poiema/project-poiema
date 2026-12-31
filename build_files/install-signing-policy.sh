@@ -49,15 +49,21 @@ if policy_path.is_file() and policy_path.stat().st_size > 0:
     policy = json.loads(policy_path.read_text(encoding="utf-8"))
 else:
     policy = {
-        "default": [{"type": "insecureAcceptAnything"}],
-        "transports": {
-            "docker-daemon": {
-                "": [{"type": "insecureAcceptAnything"}],
-            }
-        },
+        "default": [{"type": "reject"}],
+        "transports": {},
     }
 
-docker_transports = policy.setdefault("transports", {}).setdefault("docker", {})
+# bootc with --enforce-container-sigpolicy refuses any policy.json whose
+# top-level default is `insecureAcceptAnything` (ostree-ext
+# `container_policy_is_default_insecure`). Require `reject` at the top level
+# and keep explicit per-transport fallbacks for non-Poiema containers so
+# Podman/Distrobox continue to work normally while Project Poiema images are
+# strictly Cosign-verified.
+policy["default"] = [{"type": "reject"}]
+
+transports = policy.setdefault("transports", {})
+docker_transports = transports.setdefault("docker", {})
+docker_transports.setdefault("", [{"type": "insecureAcceptAnything"}])
 docker_transports[scope] = [
     {
         "type": "sigstoreSigned",
@@ -67,11 +73,18 @@ docker_transports[scope] = [
         },
     }
 ]
+transports.setdefault("docker-daemon", {}).setdefault(
+    "", [{"type": "insecureAcceptAnything"}]
+)
+transports.setdefault("containers-storage", {}).setdefault(
+    "", [{"type": "insecureAcceptAnything"}]
+)
 
 policy_path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
 
-# Verify the written policy parses cleanly and carries the expected rule
+# Verify the written policy parses cleanly and satisfies bootc sigpolicy checks
 verified = json.loads(policy_path.read_text(encoding="utf-8"))
+assert verified["default"] == [{"type": "reject"}], f"unexpected default: {verified['default']}"
 rule = verified["transports"]["docker"][scope][0]
 assert rule["type"] == "sigstoreSigned"
 assert rule["keyPath"] == key_path
