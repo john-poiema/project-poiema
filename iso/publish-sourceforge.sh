@@ -234,6 +234,13 @@ if [[ -z "${SF_USERNAME:-}" || -z "${SF_SSH_KEY:-}" ]]; then
   exit 1
 fi
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PINNED_KNOWN_HOSTS="${SF_KNOWN_HOSTS_FILE:-${SCRIPT_DIR}/sourceforge_known_hosts}"
+if [[ ! -s "${PINNED_KNOWN_HOSTS}" ]]; then
+  echo "ERROR: Missing pinned SourceForge SSH known_hosts file at ${PINNED_KNOWN_HOSTS}" >&2
+  exit 1
+fi
+
 SSH_DIR="${WORK_DIR}/ssh"
 mkdir -p "${SSH_DIR}"
 chmod 700 "${SSH_DIR}"
@@ -243,17 +250,12 @@ KNOWN_HOSTS_FILE="${SSH_DIR}/known_hosts"
 
 printf '%s\n' "${SF_SSH_KEY}" > "${SSH_KEY_FILE}"
 chmod 600 "${SSH_KEY_FILE}"
+cp "${PINNED_KNOWN_HOSTS}" "${KNOWN_HOSTS_FILE}"
+chmod 600 "${KNOWN_HOSTS_FILE}"
 
-echo "Fetching SSH host keys for frs.sourceforge.net..."
-ssh-keyscan -T 15 -t ed25519,rsa,ecdsa frs.sourceforge.net > "${KNOWN_HOSTS_FILE}" 2>/dev/null
-if [[ ! -s "${KNOWN_HOSTS_FILE}" ]]; then
-  echo "ERROR: Failed to retrieve SSH host keys for frs.sourceforge.net" >&2
-  exit 1
-fi
-
-echo "Uploading ${ISO_NAME} (${HUMAN_SIZE}), ${CHECKSUM_NAME}, and README.md to SourceForge project '${SF_PROJECT}'..."
+echo "Uploading ${ISO_NAME} (${HUMAN_SIZE}), ${CHECKSUM_NAME}, and README.md to SourceForge project '${SF_PROJECT}' (pinned SSH host keys)..."
 rsync -av --partial --stats --copy-links \
-  -e "ssh -i ${SSH_KEY_FILE} -o UserKnownHostsFile=${KNOWN_HOSTS_FILE} -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes" \
+  -e "ssh -i ${SSH_KEY_FILE} -o UserKnownHostsFile=${KNOWN_HOSTS_FILE} -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes -o IdentitiesOnly=yes" \
   "${STAGE_DIR}/" \
   "${SF_USERNAME}@frs.sourceforge.net:/home/frs/project/${SF_PROJECT}/"
 

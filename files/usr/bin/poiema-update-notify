@@ -5,8 +5,14 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/poiema"
 STATE_FILE="$STATE_DIR/last-notified-update"
 mkdir -p "$STATE_DIR"
 
-# Check for a staged bootc/rpm-ostree deployment
-STAGED_REV="$(rpm-ostree status --json | jq -r '.deployments[] | select(.staged == true) | .checksum' | head -n1)"
+# Check for a staged bootc/rpm-ostree deployment (prefer bootc, fall back to rpm-ostree)
+STAGED_REV=""
+if command -v bootc >/dev/null 2>&1; then
+    STAGED_REV="$(bootc status --json 2>/dev/null | jq -r '.status.staged.image.imageDigest // .status.staged.ostree.checksum // empty' | head -n1 || true)"
+fi
+if [[ -z "$STAGED_REV" || "$STAGED_REV" == "null" ]] && command -v rpm-ostree >/dev/null 2>&1; then
+    STAGED_REV="$(rpm-ostree status --json 2>/dev/null | jq -r '.deployments[] | select(.staged == true) | .checksum' | head -n1 || true)"
+fi
 
 if [[ -z "$STAGED_REV" || "$STAGED_REV" == "null" ]]; then
     exit 0

@@ -8,6 +8,7 @@ import configparser
 import json
 import os
 import py_compile
+import subprocess
 import tempfile
 import tomllib
 import unittest
@@ -372,6 +373,42 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         ):
             text = (REPO_ROOT / "files" / "usr" / "share" / "poiema" / "themes" / rel).read_text(encoding="utf-8")
             self.assertNotIn("CosmicPanelAppButton", text)
+
+        # Poiema Home must scrub libgtk4-layer-shell from LD_PRELOAD at the start of main()
+        # so launched child apps do not inherit it
+        main_rs = (REPO_ROOT / "src" / "poiema-app-hub" / "src" / "main.rs").read_text(encoding="utf-8")
+        self.assertIn("fn scrub_layer_shell_preload()", main_rs)
+        self.assertIn("scrub_layer_shell_preload();", main_rs)
+        self.assertIn("remove_var(\"LD_PRELOAD\")", main_rs)
+
+    def test_stage_only_auto_updates_and_gentle_notifier(self):
+        dropin = (
+            REPO_ROOT
+            / "files"
+            / "usr"
+            / "lib"
+            / "systemd"
+            / "system"
+            / "bootc-fetch-apply-updates.service.d"
+            / "10-poiema-stage-only.conf"
+        )
+        self.assertTrue(dropin.is_file(), "Stage-only bootc update drop-in must exist")
+        dropin_text = dropin.read_text(encoding="utf-8")
+        self.assertIn("ExecStart=\n", dropin_text)
+        self.assertIn("ExecStart=/usr/bin/bootc upgrade --quiet", dropin_text)
+        self.assertNotIn("--apply", dropin_text, "Auto-updates must stage quietly, never force-reboot")
+
+        cf = CONTAINERFILE.read_text(encoding="utf-8")
+        self.assertIn("10-poiema-stage-only.conf", cf)
+        self.assertIn("systemctl enable bootc-fetch-apply-updates.timer", cf)
+        self.assertIn("systemctl --global enable poiema-update-notify.timer", cf)
+
+        notifier = REPO_ROOT / "files" / "usr" / "bin" / "poiema-update-notify"
+        syntax = subprocess.run(["bash", "-n", str(notifier)], capture_output=True, text=True, check=False)
+        self.assertEqual(syntax.returncode, 0, f"Syntax error in poiema-update-notify: {syntax.stderr}")
+        notifier_text = notifier.read_text(encoding="utf-8")
+        self.assertIn("bootc status --json", notifier_text)
+        self.assertIn("rpm-ostree status --json", notifier_text)
 
 
 if __name__ == "__main__":

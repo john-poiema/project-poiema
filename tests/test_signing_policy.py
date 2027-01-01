@@ -187,6 +187,17 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
     def test_installer_enforces_container_sigpolicy(self):
         ks = BOOTC_SWITCH_KS.read_text(encoding="utf-8")
         self.assertIn("--enforce-container-sigpolicy", ks)
+        self.assertIn("%post --nochroot --erroronfail", ks)
+        self.assertIn("ostree-image-signed:registry:", ks)
+
+        interactive_ks = (
+            REPO_ROOT / "iso" / "anaconda" / "interactive-defaults.ks.tmpl"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn(
+            "--no-signature-verification",
+            interactive_ks,
+            "Kickstart must not skip signature verification on first install",
+        )
 
 
 if __name__ == "__main__":

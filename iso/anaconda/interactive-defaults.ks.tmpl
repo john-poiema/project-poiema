@@ -39,8 +39,10 @@ fi
 
 %include /tmp/poiema-part-include.ks
 
-# Install the clean Project Poiema bootc container image (no liveuser or live ISO bloat)
-ostreecontainer --url=__IMAGE_REF__:__IMAGE_TAG__ --transport=__INSTALL_TRANSPORT__ --no-signature-verification
+# Install the clean Project Poiema bootc container image (no liveuser or live ISO bloat).
+# Cosign signature verification of the exact deployed manifest digest is enforced in
+# poiema-bootc-switch.ks (%post --nochroot --erroronfail) using the live ISO's trusted key.
+ostreecontainer --url=__IMAGE_REF__:__IMAGE_TAG__ --transport=__INSTALL_TRANSPORT__
 
 %include /usr/share/anaconda/post-scripts/poiema-bootc-switch.ks
 %include /usr/share/anaconda/post-scripts/poiema-btrfs-zstd.ks
