@@ -37,13 +37,13 @@ In GitHub, open **john-poiema/project-poiema → Settings → Secrets and variab
 
 ## Publishing Existing & Future Releases
 
-### Re-publish an existing GitHub Release (e.g., `alpha-7`)
+### Re-publish an existing GitHub Release (e.g., `alpha-8`)
 1. Open **Actions → Publish ISO to SourceForge** (`.github/workflows/publish-sourceforge.yml`).
-2. Click **Run workflow**, keep or set `release_tag = alpha-7`, and run.
-3. In ~2 minutes it downloads the `alpha-7` split parts from GitHub Releases, reassembles and verifies the SHA-256 checksum, and uploads `project-poiema-alpha-7.iso`, `project-poiema-alpha-7.iso-CHECKSUM`, and `README.md` to `/home/frs/project/project-poiema/alpha-7/`.
+2. Click **Run workflow**, keep or set `release_tag = alpha-8`, and run.
+3. In ~2 minutes it downloads the `alpha-8` split parts from GitHub Releases, reassembles and verifies the SHA-256 checksum, and uploads `project-poiema-alpha-8.iso`, `project-poiema-alpha-8.iso-CHECKSUM`, and `README.md` to `/home/frs/project/project-poiema/alpha-8/` over pinned SourceForge SSH host keys (`iso/sourceforge_known_hosts`).
 
 ### Automatic publishing on all future releases
-**Actions → Build Live Installable ISO** (`.github/workflows/build-iso.yml`) now has `publish_sourceforge` enabled by default:
+**Actions → Build Live Installable ISO** (`.github/workflows/build-iso.yml`) now has `publish_sourceforge` enabled by default (and automatically skips public upload when `draft_only = true`):
 - When `SF_USERNAME` and `SF_SSH_KEY` are configured, it uploads the single unsplit ISO to SourceForge before creating the GitHub Release and adds the direct single-file download link to the GitHub Release notes.
 - If the secrets are not configured yet, the SourceForge step logs a notice and skips gracefully without failing the GitHub Release.
 
@@ -62,8 +62,8 @@ Project Poiema (Create • Explore • Belong) is an approachable, immutable Lin
 
 Poiema takes its name from the Greek word for a work of craftsmanship: calm, readable, resilient, and designed around real people rather than sysadmins.
 
-Key Highlights (Alpha 7):
-- Unbreakable by design: Atomic image-based updates with Greenboot automatic rollbacks (rolls back automatically after 3 failed boots with a calm recovery notice) and enforced Cosign cryptographic signature verification.
+Key Highlights (Alpha 8):
+- Unbreakable by design: Quiet stage-only background updates (never forces a surprise reboot, with gentle "Update Ready" reminders), Greenboot automatic rollbacks (rolls back automatically after 3 failed boots with a calm recovery notice), and end-to-end Cosign cryptographic signature verification on both first install and ongoing upgrades.
 - Four switchable desktop layouts: Flagship Easy Read layout (large labeled favorites bar, weather with optional manual town picker, crisp high-contrast icons), plus familiar Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) presets.
 - Cohesive Poiema apps, icons & contrast-aware theming: Unified glossy icon family and consistent Poiema naming across all core desktop apps (Poiema App Store, Poiema Files, Poiema Settings, Poiema Terminal, Poiema Text Editor, Poiema Media Player, Poiema Screenshot, and Poiema Apps) paired with handcrafted Project Poiema Light/Dark wallpapers and automatic WCAG AA/AAA panel contrast adjustment.
 - Unified Poiema Home Start-Menu & guided setup: Native Rust + GTK4 Poiema Home popup combining Files, Settings, Wallpaper search, your installed apps, curated everyday Flatpaks, website apps, and access to the full Poiema App Store — plus a guided Welcome app, no terminal required.
@@ -75,8 +75,8 @@ https://github.com/john-poiema/project-poiema
 
 ### Features List (one per line in SourceForge Admin)
 ```text
-Immutable Fedora COSMIC Atomic base with Greenboot automatic rollbacks
-Enforced Cosign cryptographic verification for all OS installs and updates
+Immutable Fedora COSMIC Atomic base with quiet stage-only updates and Greenboot automatic rollbacks
+End-to-end Cosign cryptographic verification for both first-time installs and OS updates
 Easy Read flagship layout designed for seniors and low-vision users
 Switchable Breeze (Windows-style), Ember (Ubuntu-style), and Horizon (macOS-style) layouts
 Curated Project Poiema Light/Dark wallpapers with automatic WCAG AA/AAA contrast theming

@@ -27,7 +27,7 @@ Usage: publish-sourceforge.sh --iso <path> --checksum <path> --release-tag <tag>
 Options:
   --iso <path>           Path to the single unsplit .iso file
   --checksum <path>      Path to the SHA-256 checksum file matching the ISO
-  --release-tag <tag>    Release folder name on SourceForge (e.g., alpha-7)
+  --release-tag <tag>    Release folder name on SourceForge (e.g., alpha-8)
   --image-ref <ref>      OCI image reference documented in README.md
   --project <slug>       SourceForge project unix name (default: project-poiema)
   --set-default          Mark uploaded ISO as SourceForge Default Download (requires SF_API_KEY)
