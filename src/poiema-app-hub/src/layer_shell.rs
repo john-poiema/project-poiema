@@ -127,6 +127,8 @@ pub fn is_dark_mode_in_config_dir(cfg: &Path) -> bool {
         .unwrap_or(false)
 }
 
+const RTLD_DEFAULT: *mut c_void = std::ptr::null_mut();
+
 struct LayerShellApi {
     is_supported: FnIsSupported,
     init_for_window: FnInitForWindow,
@@ -139,12 +141,6 @@ struct LayerShellApi {
 
 impl LayerShellApi {
     fn load() -> Option<Self> {
-        let lib_name = CString::new("libgtk4-layer-shell.so.0").ok()?;
-        let handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
-        if handle.is_null() {
-            return None;
-        }
-
         unsafe fn load_sym<T>(handle: *mut c_void, name: &str) -> Option<T> {
             let c_name = CString::new(name).ok()?;
             let ptr = dlsym(handle, c_name.as_ptr());
@@ -155,8 +151,8 @@ impl LayerShellApi {
             }
         }
 
-        unsafe {
-            Some(Self {
+        unsafe fn load_from_handle(handle: *mut c_void) -> Option<LayerShellApi> {
+            Some(LayerShellApi {
                 is_supported: load_sym(handle, "gtk_layer_is_supported")?,
                 init_for_window: load_sym(handle, "gtk_layer_init_for_window")?,
                 set_layer: load_sym(handle, "gtk_layer_set_layer")?,
@@ -166,6 +162,19 @@ impl LayerShellApi {
                 set_namespace: load_sym(handle, "gtk_layer_set_namespace")?,
             })
         }
+
+        // First check RTLD_DEFAULT (when /usr/bin/poiema-home preloaded libgtk4-layer-shell.so.0
+        // via LD_PRELOAD before libwayland-client.so.0, which gtk4-layer-shell requires).
+        if let Some(api) = unsafe { load_from_handle(RTLD_DEFAULT) } {
+            return Some(api);
+        }
+
+        let lib_name = CString::new("libgtk4-layer-shell.so.0").ok()?;
+        let handle = unsafe { dlopen(lib_name.as_ptr(), RTLD_NOW | RTLD_GLOBAL) };
+        if handle.is_null() {
+            return None;
+        }
+        unsafe { load_from_handle(handle) }
     }
 }
 

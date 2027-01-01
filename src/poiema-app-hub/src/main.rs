@@ -1,4 +1,5 @@
 mod catalog;
+mod desktop_apps;
 mod favorites;
 mod flatpak;
 mod layer_shell;

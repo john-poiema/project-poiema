@@ -24,6 +24,7 @@ use std::rc::Rc;
 use crate::catalog::{
     filter_catalog, filter_computer_actions, AppKind, CatalogEntry, Category, ComputerActionKind,
 };
+use crate::desktop_apps::{self, DesktopApp};
 use crate::favorites;
 use crate::flatpak::{self, command_exists, InstallScope, InstalledFlatpak};
 use crate::layer_shell::{self, LayoutPreset};
@@ -31,12 +32,15 @@ use crate::webapp::{self, WebApp};
 
 use computer::{build_computer_row, build_computer_view, render_computer, ComputerWidgets};
 use explore::{build_catalog_row, build_explore_view, render_explore, ExploreWidgets};
-use my_apps::{build_my_apps_view, build_webapp_row, render_my_apps, MyAppsWidgets};
+use my_apps::{
+    build_desktop_app_row, build_my_apps_view, build_webapp_row, render_my_apps, MyAppsWidgets,
+};
 
 enum WorkerEvent {
     Refreshed {
         flatpaks: HashMap<String, InstalledFlatpak>,
         webapps: Vec<WebApp>,
+        desktop_apps: Vec<DesktopApp>,
         favorites: Vec<String>,
     },
     FlatpakInstalled {
@@ -65,6 +69,7 @@ enum WorkerEvent {
 struct State {
     installed_flatpaks: HashMap<String, InstalledFlatpak>,
     webapps: Vec<WebApp>,
+    desktop_apps: Vec<DesktopApp>,
     favorites: Vec<String>,
     selected_category: Category,
     search_query: String,
@@ -164,6 +169,7 @@ impl HubController {
             state: RefCell::new(State {
                 installed_flatpaks: HashMap::new(),
                 webapps: webapp::load_webapps(),
+                desktop_apps: Vec::new(),
                 favorites: favorites::read_favorites(),
                 selected_category: Category::All,
                 search_query: String::new(),
@@ -484,6 +490,10 @@ impl HubController {
         self.state.borrow().webapps.clone()
     }
 
+    pub fn desktop_apps(&self) -> Vec<DesktopApp> {
+        self.state.borrow().desktop_apps.clone()
+    }
+
     pub fn installed_flatpaks_vec(&self) -> Vec<InstalledFlatpak> {
         self.state
             .borrow()
@@ -617,6 +627,8 @@ impl HubController {
 
         let comp_hits = filter_computer_actions(&trimmed);
         let cat_hits = filter_catalog(Category::All, &trimmed);
+        let cat_desktop_ids: std::collections::HashSet<String> =
+            cat_hits.iter().map(|c| c.desktop_id()).collect();
         let q_lower = trimmed.to_lowercase();
         let custom_webapps: Vec<WebApp> = self
             .webapps()
@@ -633,8 +645,17 @@ impl HubController {
                 q_lower.split_whitespace().all(|tok| hay.contains(tok))
             })
             .collect();
+        let desktop_hits: Vec<DesktopApp> = self
+            .desktop_apps()
+            .into_iter()
+            .filter(|app| !cat_desktop_ids.contains(&app.desktop_id) && app.matches_query(&trimmed))
+            .collect();
 
-        if !comp_hits.is_empty() || !custom_webapps.is_empty() || !cat_hits.is_empty() {
+        if !comp_hits.is_empty()
+            || !custom_webapps.is_empty()
+            || !desktop_hits.is_empty()
+            || !cat_hits.is_empty()
+        {
             let card = GtkBox::new(Orientation::Vertical, 0);
             card.add_css_class("list-card");
 
@@ -649,6 +670,14 @@ impl HubController {
             }
             for wa in &custom_webapps {
                 let row = build_webapp_row(wa, true, self);
+                if !first {
+                    row.add_css_class("list-row-sep");
+                }
+                first = false;
+                card.append(&row);
+            }
+            for app in &desktop_hits {
+                let row = build_desktop_app_row(app, self);
                 if !first {
                     row.add_css_class("list-row-sep");
                 }
@@ -695,7 +724,7 @@ impl HubController {
     fn render_all(self: &Rc<Self>) {
         let count_my_apps = {
             let state = self.state.borrow();
-            state.webapps.len() + state.installed_flatpaks.len()
+            state.webapps.len() + state.installed_flatpaks.len() + state.desktop_apps.len()
         };
         if let Some(ui) = self.ui.borrow().as_ref() {
             let tab_lbl = if count_my_apps > 0 {
@@ -723,10 +752,17 @@ impl HubController {
             favorites::prune_retired_favorites();
             let flatpaks = flatpak::list_installed_flatpaks();
             let webapps = webapp::load_webapps();
+            let mut exclude_ids: std::collections::HashSet<String> =
+                flatpaks.keys().cloned().collect();
+            for wa in &webapps {
+                exclude_ids.insert(wa.desktop_id.clone());
+            }
+            let desktop_apps = desktop_apps::load_desktop_apps(&exclude_ids);
             let favs = favorites::read_favorites();
             let _ = tx.send_blocking(WorkerEvent::Refreshed {
                 flatpaks,
                 webapps,
+                desktop_apps,
                 favorites: favs,
             });
         });
@@ -749,6 +785,14 @@ impl HubController {
             q_lower.split_whitespace().all(|tok| hay.contains(tok))
         }) {
             self.launch_webapp(&webapp);
+            return;
+        }
+        if let Some(desktop_app) = self
+            .desktop_apps()
+            .into_iter()
+            .find(|a| a.matches_query(trimmed))
+        {
+            self.launch_desktop_app(&desktop_app);
             return;
         }
         let cat_hits = filter_catalog(Category::All, trimmed);
@@ -981,6 +1025,11 @@ impl HubController {
         self.handle_launch_result(&app.name, res);
     }
 
+    pub fn launch_desktop_app(self: &Rc<Self>, app: &DesktopApp) {
+        let res = desktop_apps::launch_desktop_app(app);
+        self.handle_launch_result(&app.name, res);
+    }
+
     pub fn open_app_store(self: &Rc<Self>) {
         let res = flatpak::launch_command("cosmic-store", &[]);
         self.handle_launch_result("Poiema App Store", res);
@@ -1127,13 +1176,15 @@ impl HubController {
             WorkerEvent::Refreshed {
                 flatpaks,
                 webapps,
+                desktop_apps,
                 favorites,
             } => {
-                let count = flatpaks.len() + webapps.len();
+                let count = flatpaks.len() + webapps.len() + desktop_apps.len();
                 let busy = {
                     let mut state = self.state.borrow_mut();
                     state.installed_flatpaks = flatpaks;
                     state.webapps = webapps;
+                    state.desktop_apps = desktop_apps;
                     state.favorites = favorites;
                     state.busy_target.is_some()
                 };

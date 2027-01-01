@@ -419,14 +419,14 @@ class EasyReadBar(Gtk.Application):
         root.set_margin_top(5)
         root.set_margin_bottom(5)
 
-        # Left side: Power + Apps + live-synced pinned favorites
+        # Left side: Power + unified Poiema Home Start-Menu + live-synced pinned favorites
         left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         left.append(self._build_power_menu())
         left.append(
             make_button(
-                Gtk.Image.new_from_icon_name("poiema-launcher"),
-                "Apps",
-                lambda: launch_cmd(["cosmic-app-library"]),
+                Gtk.Image.new_from_icon_name("poiema-home"),
+                "Home",
+                lambda: launch_cmd(["poiema-home"]),
             )
         )
 
@@ -706,6 +706,9 @@ class EasyReadBar(Gtk.Application):
             child = next_child
 
         for app_id in self._read_favorite_ids():
+            # Poiema Home is already the dedicated Start-Menu button next to Power.
+            if app_id in ("poiema-home", "poiema-home.desktop"):
+                continue
             app_info = resolve_desktop_app_info(app_id)
             if not app_info or not app_info.should_show():
                 continue

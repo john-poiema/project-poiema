@@ -6,8 +6,12 @@ use gtk4::{Align, Box as GtkBox, Button, Image, Label, Orientation, ScrolledWind
 use std::rc::Rc;
 
 use crate::catalog::{AppKind, CATALOG};
+use crate::desktop_apps::DesktopApp;
 use crate::flatpak::InstallScope;
-use crate::ui::{build_app_icon_tile, build_file_or_monogram_tile, clear_box, HubController};
+use crate::ui::{
+    build_app_icon_tile, build_file_or_monogram_tile, build_named_icon_tile, clear_box,
+    HubController,
+};
 use crate::webapp::WebApp;
 
 pub struct MyAppsWidgets {
@@ -72,8 +76,9 @@ pub fn render_my_apps(widgets: &MyAppsWidgets, controller: &Rc<HubController>) {
     let webapps = controller.webapps();
     let mut flatpaks = controller.installed_flatpaks_vec();
     flatpaks.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    let desktop_apps = controller.desktop_apps();
 
-    if webapps.is_empty() && flatpaks.is_empty() {
+    if webapps.is_empty() && flatpaks.is_empty() && desktop_apps.is_empty() {
         let empty = GtkBox::new(Orientation::Vertical, 10);
         empty.add_css_class("empty-state");
 
@@ -171,7 +176,37 @@ pub fn render_my_apps(widgets: &MyAppsWidgets, controller: &Rc<HubController>) {
         card.append(&row);
     }
 
+    for app in desktop_apps {
+        let row = build_desktop_app_row(&app, controller);
+        if !first {
+            row.add_css_class("list-row-sep");
+        }
+        first = false;
+        card.append(&row);
+    }
+
     widgets.list_box.append(&card);
+}
+
+pub fn build_desktop_app_row(app: &DesktopApp, controller: &Rc<HubController>) -> GtkBox {
+    let icon_name = if app.icon.is_empty() {
+        "application-x-executable"
+    } else {
+        app.icon.as_str()
+    };
+    let icon = build_named_icon_tile(icon_name, "application-x-executable", &app.name, "#1565C0");
+    let ctrl_open = Rc::clone(controller);
+    let app_clone = app.clone();
+    build_click_to_open_app_row(
+        icon,
+        &app.name,
+        &app.comment,
+        &app.desktop_id,
+        move || ctrl_open.launch_desktop_app(&app_clone),
+        None,
+        true,
+        controller,
+    )
 }
 
 pub fn build_webapp_row(

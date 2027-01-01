@@ -86,13 +86,15 @@ RUN systemctl --global enable gnome-keyring-daemon.socket && \
       echo "auth       optional     pam_gnome_keyring.so" >> /etc/pam.d/cosmic-greeter && \
       echo "session    optional     pam_gnome_keyring.so auto_start" >> /etc/pam.d/cosmic-greeter; \
     fi
-# Unified Project Poiema Home (native Rust + GTK4 Start-Menu & Get Apps binary)
-# Also installs a lightweight /usr/bin/poiema-app-hub wrapper for backward compatibility.
-COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-home
+# Unified Project Poiema Home (native Rust + GTK4 Start-Menu & Get Apps binary).
+# libgtk4-layer-shell must be loaded BEFORE libwayland-client so Poiema Home
+# opens as a true Wayland layer-shell Start-Menu popup anchored above the bar.
+COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/libexec/poiema-home
 COPY files/usr/share/applications/poiema-home.desktop /usr/share/applications/poiema-home.desktop
 COPY files/usr/share/applications/poiema-app-hub.desktop /usr/share/applications/poiema-app-hub.desktop
-RUN printf '#!/usr/bin/env bash\nexec /usr/bin/poiema-home --tab=get-apps "$@"\n' > /usr/bin/poiema-app-hub && \
-    chmod 0755 /usr/bin/poiema-home /usr/bin/poiema-app-hub && \
+RUN printf '#!/usr/bin/env bash\nfor lib in /usr/lib64/libgtk4-layer-shell.so.0 /usr/lib/x86_64-linux-gnu/libgtk4-layer-shell.so.0 /usr/lib/libgtk4-layer-shell.so.0; do\n  if [ -r "$lib" ]; then\n    export LD_PRELOAD="${lib}${LD_PRELOAD:+:$LD_PRELOAD}"\n    break\n  fi\ndone\nexec /usr/libexec/poiema-home "$@"\n' > /usr/bin/poiema-home && \
+    printf '#!/usr/bin/env bash\nexec /usr/bin/poiema-home --tab=get-apps "$@"\n' > /usr/bin/poiema-app-hub && \
+    chmod 0755 /usr/libexec/poiema-home /usr/bin/poiema-home /usr/bin/poiema-app-hub && \
     update-desktop-database /usr/share/applications || true
 RUN gtk-update-icon-cache -f -t /usr/share/icons/hicolor && \
     for f in /usr/share/applications/com.system76.CosmicAppLibrary.desktop /usr/share/applications/com.system76.CosmicAppletAppLibrary.desktop; do \

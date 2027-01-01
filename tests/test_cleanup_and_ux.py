@@ -332,9 +332,12 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
 
         cf = CONTAINERFILE.read_text(encoding="utf-8")
         self.assertIn(
-            "COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/bin/poiema-home",
+            "COPY --from=app-hub-builder /src/poiema-app-hub/target/release/poiema-app-hub /usr/libexec/poiema-home",
             cf,
         )
+        self.assertIn("libgtk4-layer-shell.so.0", cf)
+        self.assertIn("LD_PRELOAD=", cf)
+        self.assertIn("exec /usr/libexec/poiema-home", cf)
         self.assertNotIn("COPY files/usr/bin/poiema-home /usr/bin/poiema-home", cf)
         self.assertIn("exec /usr/bin/poiema-home --tab=get-apps", cf)
 
@@ -358,6 +361,17 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         py_compile.compile(str(EASY_BAR), doraise=True)
         self.assertIn("def _prune_retired_favorites", easy_bar_text)
         self.assertIn("app_info.should_show()", easy_bar_text)
+        self.assertNotIn("cosmic-app-library", easy_bar_text)
+        self.assertIn('launch_cmd(["poiema-home"])', easy_bar_text)
+
+        # Breeze, Ember, and Horizon no longer duplicate Apps next to Poiema Home
+        for rel in (
+            "breeze/com.system76.CosmicPanel.Panel/v1/plugins_center",
+            "ember/com.system76.CosmicPanel.Dock/v1/plugins_center",
+            "horizon/com.system76.CosmicPanel.Dock/v1/plugins_center",
+        ):
+            text = (REPO_ROOT / "files" / "usr" / "share" / "poiema" / "themes" / rel).read_text(encoding="utf-8")
+            self.assertNotIn("CosmicPanelAppButton", text)
 
 
 if __name__ == "__main__":
