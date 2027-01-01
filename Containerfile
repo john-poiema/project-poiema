@@ -113,14 +113,22 @@ RUN chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config
 # Retain Plymouth splash until greetd/cosmic-greeter takes over
 COPY files/etc/systemd/system/plymouth-quit.service.d /etc/systemd/system/plymouth-quit.service.d
 
-# Project Poiema quiet stage-only background updates & gentle-restart notifier
+# Project Poiema quiet two-plane background updates (Poiema Care):
+# - System plane: stage-only bootc/rpm-ostree OS updates + gentle restart notifier
+# - Application plane: Poiema-managed system & user Flatpak update timers + status CLI
 COPY files/usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf
 COPY files/usr/bin/poiema-update-notify /usr/bin/poiema-update-notify
+COPY files/usr/bin/poiema-flatpak-update /usr/bin/poiema-flatpak-update
+COPY files/usr/bin/poiema-care-status /usr/bin/poiema-care-status
+COPY files/usr/lib/systemd/system/poiema-flatpak-update.service /usr/lib/systemd/system/poiema-flatpak-update.service
+COPY files/usr/lib/systemd/system/poiema-flatpak-update.timer /usr/lib/systemd/system/poiema-flatpak-update.timer
+COPY files/usr/lib/systemd/user/poiema-flatpak-update.service /usr/lib/systemd/user/poiema-flatpak-update.service
+COPY files/usr/lib/systemd/user/poiema-flatpak-update.timer /usr/lib/systemd/user/poiema-flatpak-update.timer
 COPY files/usr/lib/systemd/user/poiema-update-notify.service /usr/lib/systemd/user/poiema-update-notify.service
 COPY files/usr/lib/systemd/user/poiema-update-notify.timer /usr/lib/systemd/user/poiema-update-notify.timer
-RUN chmod 0755 /usr/bin/poiema-update-notify && \
-    systemctl enable bootc-fetch-apply-updates.timer && \
-    systemctl --global enable poiema-update-notify.timer
+RUN chmod 0755 /usr/bin/poiema-update-notify /usr/bin/poiema-flatpak-update /usr/bin/poiema-care-status && \
+    systemctl enable bootc-fetch-apply-updates.timer poiema-flatpak-update.timer && \
+    systemctl --global enable poiema-update-notify.timer poiema-flatpak-update.timer
 
 # Project Poiema contrast-aware theme engine (poiema-contrast)
 RUN dnf install -y python3-pillow && dnf clean all

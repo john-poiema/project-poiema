@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Poiema Care non-interactive Flatpak updater for system and user scopes.
+
+Application plane of Project Poiema's two-plane update architecture:
+  - System plane: bootc / rpm-ostree stages OS updates (only plane that requests restart).
+  - Application plane: this updater keeps Flatpak apps and runtimes current quietly,
+    cleans unused runtimes, and records structured status JSON for Poiema Care.
+
+Remote configuration selects and trusts the curated repository; this script +
+its Poiema-managed systemd timer are the explicit unattended-update mechanism.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SYSTEM_STATE_PATH = Path("/var/lib/poiema/care/apps-system.json")
+LOW_BATTERY_THRESHOLD = 20
+
+NETWORK_ERROR_TOKENS = (
+    "could not resolve",
+    "temporary failure in name resolution",
+    "unable to load summary",
+    "network is unreachable",
+    "connection timed out",
+    "failed to connect",
+    "no route to host",
+    "name or service not known",
+)
+
+
+def utc_now_iso() -> str:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def default_state_path(scope: str) -> Path:
+    override = os.environ.get("POIEMA_CARE_STATE_FILE", "").strip()
+    if override:
+        return Path(override)
+    if scope == "system":
+        return SYSTEM_STATE_PATH
+    state_home = os.environ.get("XDG_STATE_HOME", "").strip()
+    base = Path(state_home) if state_home else Path.home() / ".local" / "state"
+    return base / "poiema" / "care" / "apps-user.json"
+
+
+def default_lock_path(scope: str, state_path: Path) -> Path:
+    if scope == "system":
+        run_dir = Path("/run")
+        if run_dir.is_dir() and os.access(run_dir, os.W_OK):
+            return run_dir / "poiema-flatpak-update-system.lock"
+    else:
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        if runtime_dir and Path(runtime_dir).is_dir() and os.access(runtime_dir, os.W_OK):
+            return Path(runtime_dir) / "poiema-flatpak-update-user.lock"
+    return state_path.parent / f".poiema-flatpak-update-{scope}.lock"
+
+
+def read_previous_state(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def write_state_atomic(path: Path, payload: dict, scope: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if scope == "system":
+        try:
+            os.chmod(path.parent, 0o755)
+        except OSError:
+            pass
+    fd, tmp_name = tempfile.mkstemp(prefix=".poiema-care-", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        os.chmod(tmp_name, 0o644 if scope == "system" else 0o600)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def detect_network_state() -> str:
+    """Return 'online', 'offline', or 'metered' without blocking."""
+    env_override = os.environ.get("POIEMA_CARE_NETWORK_STATE", "").strip().lower()
+    if env_override in {"online", "offline", "metered"}:
+        return env_override
+
+    nmcli = shutil.which("nmcli")
+    if nmcli:
+        try:
+            conn = subprocess.run(
+                [nmcli, "-t", "-f", "CONNECTIVITY", "general"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if conn.returncode == 0:
+                val = conn.stdout.strip().lower()
+                if val in {"none", "portal"}:
+                    return "offline"
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # Check NetworkManager Metered D-Bus property (1 = YES, 3 = GUESS_YES)
+    busctl = shutil.which("busctl")
+    if busctl:
+        try:
+            res = subprocess.run(
+                [
+                    busctl,
+                    "get-property",
+                    "org.freedesktop.NetworkManager",
+                    "/org/freedesktop/NetworkManager",
+                    "org.freedesktop.NetworkManager",
+                    "Metered",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if res.returncode == 0:
+                parts = res.stdout.strip().split()
+                if len(parts) >= 2 and parts[-1] in {"1", "3"}:
+                    return "metered"
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    if nmcli:
+        try:
+            dev = subprocess.run(
+                [nmcli, "-t", "-f", "GENERAL.METERED", "dev", "show"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if dev.returncode == 0:
+                for line in dev.stdout.splitlines():
+                    low = line.lower()
+                    if "yes" in low and "no" not in low.split(":", 1)[-1]:
+                        return "metered"
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    return "online"
+
+
+def is_battery_low(threshold: int = LOW_BATTERY_THRESHOLD) -> bool:
+    """Return True if running on battery power below the safe threshold."""
+    ps_dir = Path(os.environ.get("POIEMA_CARE_POWER_SUPPLY_DIR", "/sys/class/power_supply"))
+    if not ps_dir.is_dir():
+        return False
+
+    batteries: list[tuple[str, int]] = []
+    for entry in sorted(ps_dir.iterdir()):
+        try:
+            ptype = (entry / "type").read_text(encoding="utf-8").strip().lower()
+        except OSError:
+            continue
+        if ptype in {"mains", "usb"}:
+            try:
+                if (entry / "online").read_text(encoding="utf-8").strip() == "1":
+                    return False
+            except OSError:
+                pass
+        elif ptype == "battery":
+            try:
+                status = (entry / "status").read_text(encoding="utf-8").strip().lower()
+                cap = int((entry / "capacity").read_text(encoding="utf-8").strip())
+                batteries.append((status, cap))
+            except (OSError, ValueError):
+                continue
+
+    if not batteries:
+        return False
+
+    discharging = [cap for status, cap in batteries if status == "discharging"]
+    if not discharging:
+        return False
+    return max(discharging) < threshold
+
+
+def is_network_error(text: str) -> bool:
+    lower = text.lower()
+    return any(tok in lower for tok in NETWORK_ERROR_TOKENS)
+
+
+def friendly_error(raw: str) -> str:
+    lower = raw.lower()
+    if is_network_error(lower):
+        return "Could not connect to the internet. Please check your Wi-Fi or network cable and try again."
+    if "no space left" in lower or "not enough disk" in lower:
+        return "Your computer is running low on storage space. Free up a little space and try again."
+    if "permission denied" in lower or "not authorized" in lower or "polkit" in lower:
+        return "App updates could not run because system permission was denied."
+    for line in raw.splitlines():
+        clean = line.strip()
+        if clean:
+            return f"App update check could not finish: {clean}"
+    return "App update check could not finish right now."
+
+
+def parse_update_summary(stdout: str) -> tuple[bool, int]:
+    """Infer whether Flatpak actually deployed updates and approximate ref count."""
+    lower = stdout.lower()
+    if not stdout.strip() or "nothing to do" in lower:
+        return False, 0
+
+    updated_refs = 0
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        # Match numbered transaction rows ("1. [✓] org.foo.Bar ...") or explicit Updating/Installing lines
+        if (
+            stripped.startswith("Updating ")
+            or stripped.startswith("Installing ")
+            or re.match(r"^\d+\.\s+\S", stripped)
+        ):
+            updated_refs += 1
+
+    if updated_refs == 0 and ("updates complete" in lower or "updated" in lower or "installing" in lower):
+        updated_refs = 1
+
+    return updated_refs > 0, updated_refs
+
+
+def has_configured_remotes(flatpak_bin: str, scope_flag: str) -> bool:
+    res = subprocess.run(
+        [flatpak_bin, scope_flag, "remotes", "--columns=name"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if res.returncode != 0:
+        return True  # Fall through so flatpak update reports the real error
+    return any(line.strip() for line in res.stdout.splitlines())
+
+
+def run_update(scope: str, force: bool, skip_prune: bool, state_path: Path) -> tuple[int, dict]:
+    now = utc_now_iso()
+    prev = read_previous_state(state_path)
+    last_success = prev.get("last_success")
+
+    def build_payload(status: str, message: str, updated_count: int = 0, new_success: str | None = None) -> dict:
+        return {
+            "scope": scope,
+            "status": status,
+            "updated_count": updated_count,
+            "last_attempt": now,
+            "last_success": new_success if new_success is not None else last_success,
+            "message": message,
+        }
+
+    flatpak_bin = shutil.which("flatpak")
+    if not flatpak_bin:
+        payload = build_payload("unavailable", "Flatpak is not available on this computer.")
+        write_state_atomic(state_path, payload, scope)
+        return 0, payload
+
+    if not force:
+        net_state = detect_network_state()
+        if net_state == "offline":
+            payload = build_payload("offline", "Offline — apps will check automatically when connected.")
+            write_state_atomic(state_path, payload, scope)
+            return 0, payload
+        if net_state == "metered":
+            payload = build_payload("deferred_metered", "Paused on a metered connection to save data.")
+            write_state_atomic(state_path, payload, scope)
+            return 0, payload
+        if is_battery_low():
+            payload = build_payload("deferred_battery", "Paused while battery is low.")
+            write_state_atomic(state_path, payload, scope)
+            return 0, payload
+
+    scope_flag = "--system" if scope == "system" else "--user"
+    if not has_configured_remotes(flatpak_bin, scope_flag):
+        payload = build_payload("up_to_date", "Apps are up to date.", updated_count=0, new_success=now)
+        write_state_atomic(state_path, payload, scope)
+        return 0, payload
+
+    write_state_atomic(
+        state_path,
+        build_payload("checking", "Checking for app updates…"),
+        scope,
+    )
+
+    try:
+        res = subprocess.run(
+            [flatpak_bin, scope_flag, "update", "--noninteractive", "--assumeyes"],
+            capture_output=True,
+            text=True,
+            timeout=1800,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        payload = build_payload("error", "App update check timed out. Poiema Care will try again later.")
+        write_state_atomic(state_path, payload, scope)
+        return 1, payload
+
+    if res.returncode != 0:
+        combined = res.stderr.strip() or res.stdout.strip()
+        if is_network_error(combined):
+            msg = (
+                friendly_error(combined)
+                if force
+                else "Offline — apps will check automatically when connected."
+            )
+            payload = build_payload("offline", msg)
+            write_state_atomic(state_path, payload, scope)
+            return (1 if force else 0), payload
+        payload = build_payload("error", friendly_error(combined))
+        write_state_atomic(state_path, payload, scope)
+        return 1, payload
+
+    did_update, count = parse_update_summary(res.stdout)
+
+    if not skip_prune:
+        # Best-effort orphaned runtime cleanup so disk usage never grows unbounded.
+        subprocess.run(
+            [flatpak_bin, scope_flag, "uninstall", "--unused", "--noninteractive", "--assumeyes"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+
+    if did_update:
+        msg = "Your apps have been updated cleanly." if force else "Apps updated automatically."
+        payload = build_payload("updated", msg, updated_count=count, new_success=now)
+    else:
+        msg = "All of your apps are already up to date." if force else "Apps are up to date."
+        payload = build_payload("up_to_date", msg, updated_count=0, new_success=now)
+
+    write_state_atomic(state_path, payload, scope)
+    return 0, payload
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Poiema Care non-interactive Flatpak updater."
+    )
+    scope_group = parser.add_mutually_exclusive_group()
+    scope_group.add_argument("--system", dest="scope", action="store_const", const="system")
+    scope_group.add_argument("--user", dest="scope", action="store_const", const="user")
+    scope_group.add_argument("--scope", dest="scope", choices=("system", "user"))
+    parser.set_defaults(scope="user")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Run even on metered connections or low battery (for manual checks).",
+    )
+    parser.add_argument(
+        "--skip-prune",
+        action="store_true",
+        help="Skip uninstalling unused Flatpak runtimes after updating.",
+    )
+    parser.add_argument(
+        "--state-file",
+        type=Path,
+        default=None,
+        help="Override path to the Poiema Care JSON status file.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the resulting status JSON to stdout.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    state_path = args.state_file if args.state_file else default_state_path(args.scope)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = default_lock_path(args.scope, state_path)
+
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            msg = "An app update check is already running."
+            if args.json:
+                print(json.dumps({"scope": args.scope, "status": "checking", "message": msg}))
+            else:
+                print(msg)
+            return 0
+
+        code, payload = run_update(
+            scope=args.scope,
+            force=args.force,
+            skip_prune=args.skip_prune,
+            state_path=state_path,
+        )
+
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        stream = sys.stderr if code != 0 else sys.stdout
+        print(payload["message"], file=stream)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

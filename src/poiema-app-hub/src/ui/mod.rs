@@ -21,6 +21,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
+use crate::care::{self, CareStatus};
 use crate::catalog::{
     filter_catalog, filter_computer_actions, AppKind, CatalogEntry, Category, ComputerActionKind,
 };
@@ -42,6 +43,7 @@ enum WorkerEvent {
         webapps: Vec<WebApp>,
         desktop_apps: Vec<DesktopApp>,
         favorites: Vec<String>,
+        care: CareStatus,
     },
     FlatpakInstalled {
         app_id: String,
@@ -71,6 +73,7 @@ struct State {
     webapps: Vec<WebApp>,
     desktop_apps: Vec<DesktopApp>,
     favorites: Vec<String>,
+    care: CareStatus,
     selected_category: Category,
     search_query: String,
     active_tab: String,
@@ -171,6 +174,7 @@ impl HubController {
                 webapps: webapp::load_webapps(),
                 desktop_apps: Vec::new(),
                 favorites: favorites::read_favorites(),
+                care: CareStatus::default(),
                 selected_category: Category::All,
                 search_query: String::new(),
                 active_tab: start_tab.clone(),
@@ -494,6 +498,10 @@ impl HubController {
         self.state.borrow().desktop_apps.clone()
     }
 
+    pub fn care_status(&self) -> CareStatus {
+        self.state.borrow().care.clone()
+    }
+
     pub fn installed_flatpaks_vec(&self) -> Vec<InstalledFlatpak> {
         self.state
             .borrow()
@@ -759,11 +767,13 @@ impl HubController {
             }
             let desktop_apps = desktop_apps::load_desktop_apps(&exclude_ids);
             let favs = favorites::read_favorites();
+            let care = care::load_care_status();
             let _ = tx.send_blocking(WorkerEvent::Refreshed {
                 flatpaks,
                 webapps,
                 desktop_apps,
                 favorites: favs,
+                care,
             });
         });
     }
@@ -1050,6 +1060,32 @@ impl HubController {
         });
     }
 
+    pub fn confirm_restart_computer(self: &Rc<Self>) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        self.set_modal_open(true);
+        let dialog = AlertDialog::builder()
+            .message("Restart Project Poiema?")
+            .detail(
+                "Your staged system update will apply cleanly during restart. Your files stay safe, and automatic rollback protects you if anything goes wrong.",
+            )
+            .buttons(["Not Yet", "Restart Now"])
+            .cancel_button(0)
+            .default_button(1)
+            .modal(true)
+            .build();
+
+        let ctrl = Rc::clone(self);
+        dialog.choose(Some(&window), gio::Cancellable::NONE, move |choice| {
+            ctrl.set_modal_open(false);
+            if matches!(choice, Ok(1)) {
+                let res = flatpak::launch_command("systemctl", &["reboot"]);
+                ctrl.handle_launch_result("Restart", res);
+            }
+        });
+    }
+
     pub fn confirm_remove_flatpak(self: &Rc<Self>, app_id: &str, name: &str, scope: InstallScope) {
         let Some(window) = self.window() else {
             return;
@@ -1178,6 +1214,7 @@ impl HubController {
                 webapps,
                 desktop_apps,
                 favorites,
+                care,
             } => {
                 let count = flatpaks.len() + webapps.len() + desktop_apps.len();
                 let busy = {
@@ -1186,6 +1223,7 @@ impl HubController {
                     state.webapps = webapps;
                     state.desktop_apps = desktop_apps;
                     state.favorites = favorites;
+                    state.care = care;
                     state.busy_target.is_some()
                 };
                 if !busy {
