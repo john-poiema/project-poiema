@@ -38,6 +38,7 @@ podman run --rm --entrypoint /usr/bin/bash "${IMAGE_REF}" -euo pipefail -c '
 import json
 policy = json.load(open("/etc/containers/policy.json", encoding="utf-8"))
 assert policy["default"] == [{"type": "reject"}], f"bootc rejects insecureAcceptAnything default: {policy['default']}"
+assert policy["transports"]["oci"][""] == [{"type": "insecureAcceptAnything"}]
 rules = policy["transports"]["docker"]["ghcr.io/john-poiema/project-poiema"]
 assert rules[0]["type"] == "sigstoreSigned", f"unexpected rule: {rules}"
 assert rules[0]["keyPath"] == "/usr/lib/pki/containers/project-poiema.pub"

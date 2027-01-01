@@ -105,6 +105,11 @@ class TestPoiemaSigningPolicy(unittest.TestCase):
                 merged["transports"]["docker-daemon"],
                 base_policy["transports"]["docker-daemon"],
             )
+            for local_transport in ("oci", "oci-archive", "dir", "docker-archive", "containers-storage"):
+                self.assertEqual(
+                    merged["transports"][local_transport][""],
+                    [{"type": "insecureAcceptAnything"}],
+                )
             # Project Poiema scope must require sigstoreSigned with matchRepository
             poiema_rules = merged["transports"]["docker"][EXPECTED_SCOPE]
             self.assertEqual(len(poiema_rules), 1)

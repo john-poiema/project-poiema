@@ -720,6 +720,7 @@ impl HubController {
     pub fn refresh_state_async(&self) {
         let tx = self.tx.clone();
         std::thread::spawn(move || {
+            favorites::prune_retired_favorites();
             let flatpaks = flatpak::list_installed_flatpaks();
             let webapps = webapp::load_webapps();
             let favs = favorites::read_favorites();

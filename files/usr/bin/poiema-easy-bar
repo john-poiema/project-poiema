@@ -668,12 +668,32 @@ class EasyReadBar(Gtk.Application):
         menu_btn.add_css_class("info-btn")
         return menu_btn
 
+    def _prune_retired_favorites(self, ids):
+        retired = {"poiema-app-hub", "poiema-app-hub.desktop"}
+        cleaned = [app_id for app_id in ids if app_id not in retired]
+        if len(cleaned) != len(ids):
+            if "poiema-home" not in cleaned:
+                cleaned.insert(0, "poiema-home")
+            try:
+                os.makedirs(os.path.dirname(FAVORITES_PATH), exist_ok=True)
+                tmp_path = FAVORITES_PATH + ".tmp"
+                with open(tmp_path, "w", encoding="utf-8") as fh:
+                    fh.write("[\n")
+                    for item in cleaned:
+                        fh.write(f'    "{item}",\n')
+                    fh.write("]\n")
+                os.replace(tmp_path, FAVORITES_PATH)
+            except OSError:
+                pass
+        return cleaned
+
     def _read_favorite_ids(self):
         if not os.path.exists(FAVORITES_PATH):
             return ["poiema-home", "org.mozilla.firefox"]
         try:
             with open(FAVORITES_PATH, "r", encoding="utf-8") as f:
                 ids = re.findall(r'"([^"]+)"', f.read())
+            ids = self._prune_retired_favorites(ids)
             return ids if ids else ["poiema-home", "org.mozilla.firefox"]
         except OSError:
             return ["poiema-home", "org.mozilla.firefox"]
@@ -687,7 +707,7 @@ class EasyReadBar(Gtk.Application):
 
         for app_id in self._read_favorite_ids():
             app_info = resolve_desktop_app_info(app_id)
-            if not app_info:
+            if not app_info or not app_info.should_show():
                 continue
 
             gicon = app_info.get_icon()

@@ -354,6 +354,11 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         py_compile.compile(str(welcome_py), doraise=True)
         self.assertIn('["poiema-home", "--tab=get-apps"]', welcome_py.read_text(encoding="utf-8"))
 
+        easy_bar_text = EASY_BAR.read_text(encoding="utf-8")
+        py_compile.compile(str(EASY_BAR), doraise=True)
+        self.assertIn("def _prune_retired_favorites", easy_bar_text)
+        self.assertIn("app_info.should_show()", easy_bar_text)
+
 
 if __name__ == "__main__":
     unittest.main()

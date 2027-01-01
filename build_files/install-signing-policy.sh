@@ -73,18 +73,24 @@ docker_transports[scope] = [
         },
     }
 ]
-transports.setdefault("docker-daemon", {}).setdefault(
-    "", [{"type": "insecureAcceptAnything"}]
-)
-transports.setdefault("containers-storage", {}).setdefault(
-    "", [{"type": "insecureAcceptAnything"}]
-)
+for local_transport in (
+    "docker-daemon",
+    "docker-archive",
+    "containers-storage",
+    "oci",
+    "oci-archive",
+    "dir",
+):
+    transports.setdefault(local_transport, {}).setdefault(
+        "", [{"type": "insecureAcceptAnything"}]
+    )
 
 policy_path.write_text(json.dumps(policy, indent=2) + "\n", encoding="utf-8")
 
-# Verify the written policy parses cleanly and satisfies bootc sigpolicy checks
+# Verify the written policy parses cleanly and satisfies bootc sigpolicy + rechunk checks
 verified = json.loads(policy_path.read_text(encoding="utf-8"))
 assert verified["default"] == [{"type": "reject"}], f"unexpected default: {verified['default']}"
+assert verified["transports"]["oci"][""] == [{"type": "insecureAcceptAnything"}]
 rule = verified["transports"]["docker"][scope][0]
 assert rule["type"] == "sigstoreSigned"
 assert rule["keyPath"] == key_path

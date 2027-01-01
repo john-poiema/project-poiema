@@ -106,6 +106,35 @@ pub fn set_pinned(desktop_id: &str, pinned: bool) -> io::Result<bool> {
     set_pinned_at(&path, desktop_id, pinned)
 }
 
+/// Removes retired legacy `poiema-app-hub` pins from existing users' COSMIC
+/// favorites after upgrading to unified Poiema Home, keeping `poiema-home`
+/// pinned so no duplicate house icon appears on the taskbar or dock.
+pub fn prune_retired_favorites_at(path: &Path) -> io::Result<bool> {
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let mut ids = read_favorites_from(path);
+    let before = ids.len();
+    ids.retain(|id| id.trim_end_matches(".desktop") != "poiema-app-hub");
+    if ids.len() == before {
+        return Ok(false);
+    }
+    if !ids
+        .iter()
+        .any(|id| id.trim_end_matches(".desktop") == "poiema-home")
+    {
+        ids.insert(0, "poiema-home".to_string());
+    }
+    write_favorites_atomic(path, &ids)?;
+    Ok(true)
+}
+
+pub fn prune_retired_favorites() {
+    if let Some(path) = favorites_path() {
+        let _ = prune_retired_favorites_at(&path);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +166,29 @@ mod tests {
         // Unpinning removes cleanly
         assert!(!set_pinned_at(&path, "us.zoom.Zoom", false).unwrap());
         assert!(read_favorites_from(&path).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prunes_retired_app_hub_favorite() {
+        let dir =
+            std::env::temp_dir().join(format!("poiema-fav-prune-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("favorites");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            &path,
+            "[\n    \"poiema-home\",\n    \"poiema-app-hub\",\n    \"org.mozilla.firefox\",\n]\n",
+        )
+        .unwrap();
+
+        assert!(prune_retired_favorites_at(&path).unwrap());
+        assert_eq!(
+            read_favorites_from(&path),
+            vec!["poiema-home", "org.mozilla.firefox"]
+        );
+        assert!(!prune_retired_favorites_at(&path).unwrap());
 
         let _ = fs::remove_dir_all(&dir);
     }
