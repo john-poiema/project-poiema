@@ -1,0 +1,12 @@
+[Unit]
+Description=Schedule Poiema Care User Flatpak Updates
+ConditionPathExists=/run/ostree-booted
+
+[Timer]
+OnStartupSec=12min
+OnUnitActiveSec=6h
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

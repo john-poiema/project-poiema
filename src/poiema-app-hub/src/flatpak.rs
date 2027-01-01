@@ -182,7 +182,31 @@ pub fn uninstall_flatpak(app_id: &str, scope: &InstallScope) -> Result<(), Strin
 }
 
 /// Updates all user-installed Flatpak apps quietly.
+/// Prefers `poiema-flatpak-update --user --force --json` so manual checks and
+/// background timer checks share the exact same Poiema Care status file.
 pub fn update_user_flatpaks() -> Result<String, String> {
+    if command_exists("poiema-flatpak-update") {
+        if let Ok(out) = Command::new("poiema-flatpak-update")
+            .args(["--user", "--force", "--json"])
+            .output()
+        {
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let parsed_msg = serde_json::from_str::<serde_json::Value>(&stdout)
+                .ok()
+                .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(str::to_string));
+
+            if out.status.success() {
+                return Ok(parsed_msg
+                    .unwrap_or_else(|| "All of your apps are already up to date.".to_string()));
+            }
+            let err_msg = parsed_msg.unwrap_or_else(|| {
+                let stderr = String::from_utf8_lossy(&out.stderr);
+                friendly_error(&stderr)
+            });
+            return Err(err_msg);
+        }
+    }
+
     if !has_flatpak() {
         return Err("Flatpak is not available on this computer.".to_string());
     }

@@ -282,6 +282,40 @@ button.starter-chip:hover {
     color: #15803d;
 }
 
+.care-card {
+    padding: 12px 14px;
+}
+
+.care-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f2942;
+}
+
+.care-restart-banner {
+    background-color: #eef5fd;
+    border: 1px solid #bfd6f2;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+.care-footer-row {
+    border-top: 1px solid #e4ecf5;
+    padding-top: 8px;
+}
+
+.care-icon-accent {
+    color: #1565c0;
+}
+
+.care-icon-warn {
+    color: #b45309;
+}
+
+.care-icon-muted {
+    color: #64748b;
+}
+
 .field-label {
     font-size: 13px;
     font-weight: 700;
@@ -439,6 +473,31 @@ window.poiema-dark button.quiet-link {
 
 window.poiema-dark .shield-icon {
     color: #4ade80;
+}
+
+window.poiema-dark .care-title {
+    color: #f1f5f9;
+}
+
+window.poiema-dark .care-restart-banner {
+    background-color: #1c2c45;
+    border-color: #36527d;
+}
+
+window.poiema-dark .care-footer-row {
+    border-top-color: #25344b;
+}
+
+window.poiema-dark .care-icon-accent {
+    color: #60a5fa;
+}
+
+window.poiema-dark .care-icon-warn {
+    color: #fbbf24;
+}
+
+window.poiema-dark .care-icon-muted {
+    color: #94a3b8;
 }
 
 window.poiema-dark button.ghost-icon-btn {

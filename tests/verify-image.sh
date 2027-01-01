@@ -25,7 +25,9 @@ podman run --rm --entrypoint /usr/bin/bash "${IMAGE_REF}" -euo pipefail -c '
     /usr/bin/poiema-layout-picker \
     /usr/bin/poiema-welcome \
     /usr/bin/poiema-contrast \
-    /usr/bin/poiema-update-notify; do
+    /usr/bin/poiema-update-notify \
+    /usr/bin/poiema-flatpak-update \
+    /usr/bin/poiema-care-status; do
     [[ -x "${bin}" ]] || { echo "ERROR: Missing executable ${bin}" >&2; exit 1; }
   done
   [[ -s /etc/skel/.config/autostart/poiema-easy-bar.desktop ]] || { echo "ERROR: Missing /etc/skel/.config/autostart/poiema-easy-bar.desktop for default Easy Read layout" >&2; exit 1; }
@@ -66,7 +68,7 @@ PY
   [[ -s "${kernels[0]}/initramfs.img" ]] || { echo "ERROR: Missing initramfs.img in ${kernels[0]}" >&2; exit 1; }
 
   echo "6. Checking key systemd units and Greenboot rollback protection..."
-  for unit in poiema-contrast.service poiema-update-notify.timer; do
+  for unit in poiema-contrast.service poiema-update-notify.timer poiema-flatpak-update.timer; do
     systemctl --global is-enabled "${unit}" >/dev/null || { echo "ERROR: Global user unit not enabled: ${unit}" >&2; exit 1; }
   done
   if ! systemctl list-unit-files cosmic-greeter.service greetd.service 2>/dev/null | grep -Eq "cosmic-greeter\.service|greetd\.service"; then
@@ -74,6 +76,7 @@ PY
     exit 1
   fi
   systemctl is-enabled bootc-fetch-apply-updates.timer >/dev/null || { echo "ERROR: bootc-fetch-apply-updates.timer is not enabled" >&2; exit 1; }
+  systemctl is-enabled poiema-flatpak-update.timer >/dev/null || { echo "ERROR: poiema-flatpak-update.timer is not enabled" >&2; exit 1; }
   [[ -s /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf ]] || { echo "ERROR: Missing stage-only bootc update drop-in" >&2; exit 1; }
   if grep -q -- "--apply" /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf; then
     echo "ERROR: Stage-only update drop-in must not pass --apply (would force reboot)" >&2

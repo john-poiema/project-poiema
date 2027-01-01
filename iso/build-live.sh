@@ -489,6 +489,7 @@ for unit in \
   rpm-ostreed-automatic.timer \
   rpm-ostree-countme.service \
   bootc-fetch-apply-updates.timer \
+  poiema-flatpak-update.timer \
   greenboot-healthcheck.service \
   greenboot-set-rollback-trigger.service; do
   if systemctl list-unit-files "${unit}" >/dev/null 2>&1; then
@@ -498,6 +499,7 @@ done
 
 for gunit in \
   poiema-update-notify.timer \
+  poiema-flatpak-update.timer \
   podman-auto-update.timer; do
   if systemctl --global list-unit-files "${gunit}" >/dev/null 2>&1; then
     systemctl --global disable "${gunit}" || true

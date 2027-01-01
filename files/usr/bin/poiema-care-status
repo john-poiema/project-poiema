@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Poiema Care two-plane update status inspector.
+
+Reports the OS (bootc / rpm-ostree) and Application (Flatpak) update planes
+independently:
+  - System plane: "System is up to date" or "System restart needed"
+    (ONLY a staged bootc / rpm-ostree deployment sets restart_needed=true).
+  - Application plane: "Apps are up to date", checking, paused/deferred,
+    offline, error, or pending first automatic check.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+DEFAULT_SYSTEM_APPS_STATE = Path("/var/lib/poiema/care/apps-system.json")
+
+
+def user_apps_state_path() -> Path:
+    override = os.environ.get("POIEMA_CARE_USER_STATE_FILE", "").strip()
+    if override:
+        return Path(override)
+    state_home = os.environ.get("XDG_STATE_HOME", "").strip()
+    base = Path(state_home) if state_home else Path.home() / ".local" / "state"
+    return base / "poiema" / "care" / "apps-user.json"
+
+
+def system_apps_state_path() -> Path:
+    override = os.environ.get("POIEMA_CARE_SYSTEM_STATE_FILE", "").strip()
+    if override:
+        return Path(override)
+    return DEFAULT_SYSTEM_APPS_STATE
+
+
+def read_json_file(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def parse_bootc_staged_revision(raw_json: str) -> str | None:
+    try:
+        data = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return None
+    staged = (data.get("status") or {}).get("staged")
+    if not isinstance(staged, dict):
+        return None
+    image = staged.get("image")
+    if isinstance(image, dict):
+        digest = image.get("imageDigest")
+        if isinstance(digest, str) and digest.strip():
+            return digest.strip()
+    ostree = staged.get("ostree")
+    if isinstance(ostree, dict):
+        checksum = ostree.get("checksum")
+        if isinstance(checksum, str) and checksum.strip():
+            return checksum.strip()
+    return None
+
+
+def parse_rpm_ostree_staged_revision(raw_json: str) -> str | None:
+    try:
+        data = json.loads(raw_json)
+    except json.JSONDecodeError:
+        return None
+    deployments = data.get("deployments")
+    if not isinstance(deployments, list):
+        return None
+    for dep in deployments:
+        if isinstance(dep, dict) and dep.get("staged") is True:
+            checksum = dep.get("checksum")
+            if isinstance(checksum, str) and checksum.strip():
+                return checksum.strip()
+    return None
+
+
+def inspect_system_plane() -> dict:
+    bootc = shutil.which("bootc")
+    rpm_ostree = shutil.which("rpm-ostree")
+
+    checked_source = "none"
+    staged_rev: str | None = None
+
+    if bootc:
+        try:
+            res = subprocess.run(
+                [bootc, "status", "--json"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                checked_source = "bootc"
+                staged_rev = parse_bootc_staged_revision(res.stdout)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    if staged_rev is None and rpm_ostree:
+        try:
+            res = subprocess.run(
+                [rpm_ostree, "status", "--json"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                if checked_source == "none":
+                    checked_source = "rpm-ostree"
+                staged_rev = parse_rpm_ostree_staged_revision(res.stdout)
+                if staged_rev is not None:
+                    checked_source = "rpm-ostree"
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    if staged_rev:
+        return {
+            "state": "restart_needed",
+            "restart_needed": True,
+            "staged_revision": staged_rev,
+            "source": checked_source,
+            "label": "System restart needed",
+            "detail": "A system update is ready and will apply at your next restart.",
+        }
+
+    if checked_source == "none":
+        return {
+            "state": "unavailable",
+            "restart_needed": False,
+            "staged_revision": None,
+            "source": "none",
+            "label": "System is protected",
+            "detail": "Automatic background OS staging runs on installed Project Poiema systems.",
+        }
+
+    return {
+        "state": "up_to_date",
+        "restart_needed": False,
+        "staged_revision": None,
+        "source": checked_source,
+        "label": "System is up to date",
+        "detail": "Updates stage quietly in the background without surprise restarts.",
+    }
+
+
+def inspect_apps_plane() -> dict:
+    sys_state = read_json_file(system_apps_state_path())
+    usr_state = read_json_file(user_apps_state_path())
+    present = [s for s in (usr_state, sys_state) if s is not None]
+
+    successes = [
+        s["last_success"]
+        for s in present
+        if isinstance(s.get("last_success"), str) and s["last_success"].strip()
+    ]
+    last_success = max(successes) if successes else None
+
+    scopes = {"system": sys_state, "user": usr_state}
+
+    if not present:
+        return {
+            "state": "pending_first_check",
+            "label": "Automatic app updates enabled",
+            "detail": "Apps check for updates quietly in the background.",
+            "last_success": None,
+            "scopes": scopes,
+        }
+
+    statuses = [str(s.get("status", "")).strip() for s in present]
+
+    if "checking" in statuses:
+        return {
+            "state": "checking",
+            "label": "Checking for app updates…",
+            "detail": "Updating your apps quietly in the background.",
+            "last_success": last_success,
+            "scopes": scopes,
+        }
+
+    for s in present:
+        if s.get("status") == "error":
+            return {
+                "state": "error",
+                "label": "App update check needs attention",
+                "detail": str(s.get("message") or "Could not finish checking for app updates."),
+                "last_success": last_success,
+                "scopes": scopes,
+            }
+
+    for s in present:
+        if s.get("status") == "offline":
+            return {
+                "state": "offline",
+                "label": "Offline — apps will update when connected",
+                "detail": str(s.get("message") or "Connect to the internet to check for app updates."),
+                "last_success": last_success,
+                "scopes": scopes,
+            }
+
+    for s in present:
+        if s.get("status") in {"deferred_metered", "deferred_battery"}:
+            return {
+                "state": "deferred",
+                "label": "App updates paused",
+                "detail": str(s.get("message") or "Paused to save data or battery."),
+                "last_success": last_success,
+                "scopes": scopes,
+            }
+
+    if any(st in {"up_to_date", "updated"} for st in statuses):
+        detail = (
+            "Updated automatically in the background."
+            if "updated" in statuses
+            else "Checked automatically in the background."
+        )
+        return {
+            "state": "up_to_date",
+            "label": "Apps are up to date",
+            "detail": detail,
+            "last_success": last_success,
+            "scopes": scopes,
+        }
+
+    return {
+        "state": "pending_first_check",
+        "label": "Automatic app updates enabled",
+        "detail": "Apps check for updates quietly in the background.",
+        "last_success": last_success,
+        "scopes": scopes,
+    }
+
+
+def collect_status() -> dict:
+    return {
+        "system": inspect_system_plane(),
+        "apps": inspect_apps_plane(),
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Inspect Poiema Care's independent System and Application update planes."
+    )
+    parser.add_argument("--json", action="store_true", help="Output structured JSON.")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+
+    status = collect_status()
+    if args.json:
+        print(json.dumps(status, indent=2, sort_keys=True))
+    else:
+        print(f"Apps: {status['apps']['label']}")
+        print(f"System: {status['system']['label']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

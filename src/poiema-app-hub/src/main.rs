@@ -1,3 +1,4 @@
+mod care;
 mod catalog;
 mod desktop_apps;
 mod favorites;
