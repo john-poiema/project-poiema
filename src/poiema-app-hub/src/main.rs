@@ -46,7 +46,44 @@ fn normalize_tab_arg(raw: &str) -> Option<String> {
     }
 }
 
+/// Removes `libgtk4-layer-shell*` entries from an `LD_PRELOAD` value while
+/// preserving any unrelated preloads the user or environment configured.
+/// Returns `None` if `LD_PRELOAD` should be unset completely.
+fn strip_layer_shell_from_ld_preload(raw: &str) -> Option<String> {
+    let kept: Vec<&str> = raw
+        .split(|c: char| c == ':' || c.is_ascii_whitespace())
+        .filter(|entry| !entry.is_empty() && !entry.contains("libgtk4-layer-shell"))
+        .collect();
+    if kept.is_empty() {
+        None
+    } else {
+        Some(kept.join(":"))
+    }
+}
+
+/// Clears the `libgtk4-layer-shell` `LD_PRELOAD` entry set by `/usr/bin/poiema-home`
+/// once the dynamic linker has already loaded it into this process.
+///
+/// Must be called at the very start of `main()` before GTK or any worker thread
+/// spawns, so apps launched from Poiema Home (`cosmic-files`, Firefox, Flatpaks,
+/// etc.) inherit a clean `LD_PRELOAD` and cannot crash from preloading
+/// `libgtk4-layer-shell` into non-GTK4 processes.
+fn scrub_layer_shell_preload() {
+    let Ok(current) = std::env::var("LD_PRELOAD") else {
+        return;
+    };
+    if !current.contains("libgtk4-layer-shell") {
+        return;
+    }
+    match strip_layer_shell_from_ld_preload(&current) {
+        Some(cleaned) => std::env::set_var("LD_PRELOAD", cleaned),
+        None => std::env::remove_var("LD_PRELOAD"),
+    }
+}
+
 fn main() -> glib::ExitCode {
+    scrub_layer_shell_preload();
+
     let app = Application::builder()
         .application_id(APP_ID)
         .flags(ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -86,6 +123,7 @@ fn main() -> glib::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn parses_tab_and_window_flags() {
@@ -100,5 +138,59 @@ mod tests {
 
         let legacy = vec!["poiema-app-hub".to_string(), "--tab".to_string(), "explore".to_string()];
         assert_eq!(parse_launch_options(&legacy).requested_tab.as_deref(), Some("get_apps"));
+    }
+
+    #[test]
+    fn strips_layer_shell_from_ld_preload() {
+        assert_eq!(
+            strip_layer_shell_from_ld_preload("/usr/lib64/libgtk4-layer-shell.so.0"),
+            None
+        );
+        assert_eq!(
+            strip_layer_shell_from_ld_preload(
+                "/usr/lib64/libgtk4-layer-shell.so.0:/usr/lib64/libcustom.so"
+            ),
+            Some("/usr/lib64/libcustom.so".to_string())
+        );
+        assert_eq!(
+            strip_layer_shell_from_ld_preload(
+                "/opt/a.so /usr/lib/libgtk4-layer-shell.so.0:/opt/b.so"
+            ),
+            Some("/opt/a.so:/opt/b.so".to_string())
+        );
+    }
+
+    #[test]
+    fn child_processes_do_not_inherit_layer_shell_ld_preload() {
+        let prev = std::env::var_os("LD_PRELOAD");
+        std::env::set_var("LD_PRELOAD", "/usr/lib64/libgtk4-layer-shell.so.0");
+        scrub_layer_shell_preload();
+
+        let out = Command::new("/bin/sh")
+            .args(["-c", "printf '%s' \"${LD_PRELOAD:-UNSET}\""])
+            .output()
+            .expect("spawn child shell");
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "UNSET");
+
+        std::env::set_var(
+            "LD_PRELOAD",
+            "/usr/lib64/libgtk4-layer-shell.so.0:/usr/lib64/libkeep.so",
+        );
+        scrub_layer_shell_preload();
+        let out2 = Command::new("/bin/sh")
+            .args(["-c", "printf '%s' \"${LD_PRELOAD:-UNSET}\""])
+            .output()
+            .expect("spawn child shell");
+        assert!(out2.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out2.stdout),
+            "/usr/lib64/libkeep.so"
+        );
+
+        match prev {
+            Some(v) => std::env::set_var("LD_PRELOAD", v),
+            None => std::env::remove_var("LD_PRELOAD"),
+        }
     }
 }

@@ -73,6 +73,12 @@ PY
     echo "ERROR: Missing cosmic-greeter.service / greetd.service" >&2
     exit 1
   fi
+  systemctl is-enabled bootc-fetch-apply-updates.timer >/dev/null || { echo "ERROR: bootc-fetch-apply-updates.timer is not enabled" >&2; exit 1; }
+  [[ -s /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf ]] || { echo "ERROR: Missing stage-only bootc update drop-in" >&2; exit 1; }
+  if grep -q -- "--apply" /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf; then
+    echo "ERROR: Stage-only update drop-in must not pass --apply (would force reboot)" >&2
+    exit 1
+  fi
   systemctl is-enabled greenboot-healthcheck.service >/dev/null || { echo "ERROR: greenboot-healthcheck.service is not enabled" >&2; exit 1; }
   [[ -x /usr/lib/greenboot/check/required.d/10-poiema-greeter.sh ]] || { echo "ERROR: Missing executable 10-poiema-greeter.sh" >&2; exit 1; }
   [[ -x /usr/lib/greenboot/red.d/10-poiema-record-rollback.sh ]] || { echo "ERROR: Missing executable 10-poiema-record-rollback.sh" >&2; exit 1; }

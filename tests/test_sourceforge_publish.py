@@ -171,6 +171,7 @@ class TestSourceForgePublishing(unittest.TestCase):
 
         steps = workflow["jobs"]["build-iso"]["steps"]
         sf_step = next(s for s in steps if s.get("id") == "sourceforge")
+        self.assertIn("inputs.draft_only != true", sf_step["if"], "Draft ISO builds must not upload publicly to SourceForge")
         self.assertIn("./iso/publish-sourceforge.sh", sf_step["run"])
         self.assertIn("skipping SourceForge", sf_step["run"])
 
@@ -178,6 +179,26 @@ class TestSourceForgePublishing(unittest.TestCase):
         sf_idx = next(i for i, s in enumerate(steps) if s.get("id") == "sourceforge")
         prep_idx = next(i for i, s in enumerate(steps) if "Prepare Release Assets" in s["name"])
         self.assertLess(sf_idx, prep_idx)
+
+    def test_publish_script_pins_sourceforge_ssh_host_keys(self):
+        script_text = PUBLISH_SCRIPT.read_text(encoding="utf-8")
+        self.assertNotIn("ssh-keyscan", script_text, "publish-sourceforge.sh must not trust SSH keys via runtime ssh-keyscan")
+        self.assertIn("sourceforge_known_hosts", script_text)
+        self.assertIn("GlobalKnownHostsFile=/dev/null", script_text)
+        self.assertIn("StrictHostKeyChecking=yes", script_text)
+
+        known_hosts = REPO_ROOT / "iso" / "sourceforge_known_hosts"
+        self.assertTrue(known_hosts.is_file(), "iso/sourceforge_known_hosts must exist")
+        fp = subprocess.run(
+            ["ssh-keygen", "-lf", str(known_hosts), "-E", "sha256"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(fp.returncode, 0, f"Invalid pinned known_hosts: {fp.stderr}")
+        self.assertIn("SHA256:209BDmH3jsRyO9UeGPPgLWPSegKmYCBIya0nR/AWWCY", fp.stdout)
+        self.assertIn("SHA256:QAAxYkf0iI/tc9oGa0xSsVOAzJBZstcO8HqGKfjpxcY", fp.stdout)
+        self.assertIn("SHA256:xB2rnn0NUjZ/E0IXQp4gyPqc7U7gjcw7G26RhkDyk90", fp.stdout)
 
     def test_sourceforge_docs_exist(self):
         text = DOCS_SF.read_text(encoding="utf-8")

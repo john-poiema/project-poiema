@@ -113,11 +113,13 @@ RUN chown -R cosmic-greeter:cosmic-greeter /var/lib/cosmic-greeter/.config
 # Retain Plymouth splash until greetd/cosmic-greeter takes over
 COPY files/etc/systemd/system/plymouth-quit.service.d /etc/systemd/system/plymouth-quit.service.d
 
-# Project Poiema gentle-restart update notifier
+# Project Poiema quiet stage-only background updates & gentle-restart notifier
+COPY files/usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf /usr/lib/systemd/system/bootc-fetch-apply-updates.service.d/10-poiema-stage-only.conf
 COPY files/usr/bin/poiema-update-notify /usr/bin/poiema-update-notify
 COPY files/usr/lib/systemd/user/poiema-update-notify.service /usr/lib/systemd/user/poiema-update-notify.service
 COPY files/usr/lib/systemd/user/poiema-update-notify.timer /usr/lib/systemd/user/poiema-update-notify.timer
 RUN chmod 0755 /usr/bin/poiema-update-notify && \
+    systemctl enable bootc-fetch-apply-updates.timer && \
     systemctl --global enable poiema-update-notify.timer
 
 # Project Poiema contrast-aware theme engine (poiema-contrast)

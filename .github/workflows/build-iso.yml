@@ -164,7 +164,7 @@ jobs:
 
       - name: Upload single ISO to SourceForge (if configured)
         id: sourceforge
-        if: inputs.publish_sourceforge == true
+        if: inputs.publish_sourceforge == true && inputs.draft_only != true
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           IMAGE_TAG: ${{ inputs.image_tag }}

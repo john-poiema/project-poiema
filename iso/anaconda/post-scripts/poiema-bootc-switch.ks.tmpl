@@ -1,6 +1,34 @@
-# Point the installed system's bootc origin at the signed public GHCR image so
-# future atomic updates (`bootc upgrade` / staged updates) cryptographically
-# verify against /usr/lib/pki/containers/project-poiema.pub.
+# 1. Verify the Cosign signature of the exact OCI manifest digest deployed onto
+#    disk using the live ISO's own /etc/containers/policy.json and public key
+#    (/usr/lib/pki/containers/project-poiema.pub) so an untrusted registry image
+#    cannot spoof its own verification key during first install.
+%post --nochroot --erroronfail --log=/tmp/poiema-sigverify.log
+set -euo pipefail
+if [[ "__INSTALL_TRANSPORT__" == "registry" ]]; then
+  DEPLOY_DIR="$(find /mnt/sysroot/ostree/deploy -maxdepth 3 -type d -name '*.0' 2>/dev/null | head -n1 || true)"
+  if [[ -z "${DEPLOY_DIR}" ]]; then
+    echo "ERROR: Could not locate deployed ostree checkout under /mnt/sysroot/ostree/deploy" >&2
+    exit 1
+  fi
+  DEPLOYED_COMMIT="$(basename "${DEPLOY_DIR}" .0)"
+  DEPLOYED_DIGEST="$(ostree --repo=/mnt/sysroot/ostree/repo show --print-metadata-key=ostree.manifest-digest "${DEPLOYED_COMMIT}" 2>/dev/null | tr -d "'" | tr -d '[:space:]' || true)"
+  if [[ -n "${DEPLOYED_DIGEST}" ]]; then
+    VERIFY_REF="__IMAGE_REF__@${DEPLOYED_DIGEST}"
+  else
+    VERIFY_REF="__IMAGE_REF__:__IMAGE_TAG__"
+  fi
+  SIG_TMP="$(mktemp -d /tmp/poiema-sigverify.XXXXXX)"
+  trap 'rm -rf "${SIG_TMP}"' EXIT
+  ostree init --repo="${SIG_TMP}/repo" --mode=bare-user
+  echo "Verifying Cosign signature for ${VERIFY_REF} using live ISO policy.json..."
+  ostree container image pull --check "${SIG_TMP}/manifest.json" "${SIG_TMP}/repo" "ostree-image-signed:registry:${VERIFY_REF}"
+  echo "Verified Cosign signature for deployed image ${VERIFY_REF}."
+fi
+%end
+
+# 2. Point the installed system's bootc origin at the signed public GHCR image so
+#    future atomic updates (`bootc upgrade` / staged updates) cryptographically
+#    verify against /usr/lib/pki/containers/project-poiema.pub.
 %post --erroronfail --log=/tmp/poiema-bootc-switch.log
 bootc switch --mutate-in-place --enforce-container-sigpolicy --transport registry __IMAGE_REF__:__IMAGE_TAG__
 %end
