@@ -1,347 +1,1257 @@
 #!/usr/bin/env python3
+"""Project Poiema Welcome — first-use setup & navigation walkthrough.
+
+A calm, paged guide that (1) walks new users through the original setup
+options (desktop layout, display comfort, online accounts, everyday apps,
+and optional backups) and (2) teaches general navigation: the desktop bar
+for the *active* layout, and how to use Poiema Home (search, My Computer,
+My Apps, Get Apps) to get everyday things done.
+
+GTK is imported lazily in ``run_gui()`` so the page data, layout detection,
+and quick-reference helpers can be unit-tested without a display.
+"""
+
+from __future__ import annotations
+
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-import gi
-gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk, Gdk
-
+APP_ID = "org.projectpoiema.Welcome"
 FLAG_FILE = Path.home() / ".config" / "poiema-welcome-done"
 
+# ---------------------------------------------------------------------------
+# Layouts (mirrors poiema-layout-picker)
+# ---------------------------------------------------------------------------
+
+LAYOUT_CHOICES = [
+    ("easy-read", "Easy Read", "Easiest to see",
+     "Big buttons with clear text labels along the bottom."),
+    ("horizon", "Horizon", "Like a Mac",
+     "Apps in a neat dock at the bottom, clock and Wi-Fi along the top."),
+    ("breeze", "Breeze", "Like Windows",
+     "One simple bar along the bottom, apps in the middle, clock on the right."),
+    ("ember", "Ember", "Dark & gentle",
+     "Softer dark colors, with your apps lined up on the left."),
+]
+LAYOUT_NAMES = {lid: name for lid, name, _tag, _desc in LAYOUT_CHOICES}
+
+
+def detect_current_layout(config_home: Path | None = None) -> str | None:
+    """Best-effort detection of the active Poiema layout (same rules as the picker)."""
+    try:
+        if config_home is None:
+            config_home = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+        if (config_home / "autostart" / "poiema-easy-bar.desktop").is_file():
+            return "easy-read"
+
+        cosmic = config_home / "cosmic"
+        dark_file = cosmic / "com.system76.CosmicTheme.Mode" / "v1" / "is_dark"
+        if dark_file.is_file() and dark_file.read_text(encoding="utf-8").strip().lower() == "true":
+            return "ember"
+
+        anchor_file = cosmic / "com.system76.CosmicPanel.Panel" / "v1" / "anchor"
+        if anchor_file.is_file():
+            anchor = anchor_file.read_text(encoding="utf-8").strip()
+            if anchor == "Bottom":
+                return "breeze"
+            if anchor == "Top":
+                entries_file = cosmic / "com.system76.CosmicPanel" / "v1" / "entries"
+                if entries_file.is_file() and "Dock" in entries_file.read_text(encoding="utf-8"):
+                    return "horizon"
+                return "easy-read"
+    except OSError:
+        pass
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Desktop bar guide (layout-aware) — pure data, used by the "Your desktop" page
+# ---------------------------------------------------------------------------
+
+def home_button_hint(layout: str | None) -> str:
+    """One sentence telling the user where the Poiema Home button lives."""
+    if layout == "easy-read":
+        return "Click the big Home button on your bar at the bottom of the screen."
+    if layout == "breeze":
+        return "Click the Poiema Home icon — the first icon in the middle of your bottom bar."
+    if layout == "horizon":
+        return "Click the Poiema Home icon — the first icon in the dock at the bottom of the screen."
+    if layout == "ember":
+        return "Click the Poiema Home icon — the top icon in the dock on the left side of the screen."
+    return "Click the Poiema Home icon on your bar or dock (it looks like a little house)."
+
+
+def power_hint(layout: str | None) -> str:
+    if layout == "easy-read":
+        return "the Power button at the left end of your bar"
+    if layout == "breeze":
+        return "the power icon at the left end of your bar"
+    return "the power icon in the top-left corner"
+
+
+def bar_guide(layout: str | None) -> list[tuple[str, str, str]]:
+    """Return ordered (key, title, description) items describing the desktop bar.
+
+    Keys are stable identifiers used by the on-screen mock to place numbered
+    callouts: power, home, apps, weather, clock, status.
+    """
+    if layout == "easy-read":
+        return [
+            ("power", "Power", "Restart Computer, Shut Down, or Log Out."),
+            ("home", "Home", "Opens Poiema Home — your Start menu for files, settings, and apps."),
+            ("apps", "Your pinned apps", "Big labeled buttons for your favorites. Click one to open it."),
+            ("weather", "Weather", "Click for a 5-day forecast. Use Set Town to choose your location."),
+            ("clock", "Clock & calendar", "Click to see a calendar and open your Google or Outlook calendar."),
+            ("status", "Wi-Fi, sound & battery",
+             "The small pill in the top-right corner. Click it to connect to Wi-Fi, change the volume, or see notifications."),
+        ]
+    if layout == "breeze":
+        return [
+            ("power", "Power", "Restart, Shut Down, Log Out, and more."),
+            ("weather", "Weather", "Today's conditions at a glance."),
+            ("home", "Poiema Home", "The first icon in the middle opens your Start menu."),
+            ("apps", "Your apps", "Pinned favorites and open windows. Click to open or switch."),
+            ("status", "Wi-Fi, sound & battery",
+             "Small icons on the right. Click them to connect to Wi-Fi, change the volume, or see notifications."),
+            ("clock", "Clock & calendar", "Click the clock to see the calendar."),
+        ]
+    if layout in ("horizon", "ember"):
+        dock_where = "at the bottom" if layout == "horizon" else "on the left"
+        return [
+            ("power", "Power", "Top-left corner: Restart, Shut Down, Log Out, and more."),
+            ("clock", "Clock & calendar", "Top center. Click it to see the calendar."),
+            ("status", "Wi-Fi, sound & battery",
+             "Top-right corner. Click to connect to Wi-Fi, change the volume, or see notifications."),
+            ("home", "Poiema Home", f"The first icon in the dock {dock_where} opens your Start menu."),
+            ("apps", "Your apps", "Pinned favorites and open windows. Click to open or switch."),
+        ]
+    return [
+        ("power", "Power", "Restart, Shut Down, Log Out, and more."),
+        ("home", "Poiema Home", "Opens your Start menu for files, settings, and apps."),
+        ("apps", "Your apps", "Pinned favorites and open windows. Click to open or switch."),
+        ("clock", "Clock & calendar", "Click the clock to see the calendar."),
+        ("status", "Wi-Fi, sound & battery", "Click these small icons to change network, volume, and more."),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Pages
+# ---------------------------------------------------------------------------
+
+GET_APPS_CMD = ["poiema-home", "--tab=get-apps"]
+
+SECTIONS = ["Start", "Make It Yours", "Find Your Way Around", "Stay Safe", "Finish"]
+
+PAGES: list[dict] = [
+    {
+        "id": "welcome", "section": "Start", "nav": "Welcome",
+        "title": "Welcome to Project Poiema",
+        "lead": ("Create. Explore. Belong. This short guide gets your computer ready and shows "
+                 "you how to find your way around. It takes about five minutes — you can go "
+                 "back, skip ahead using the list on the left, or close it anytime."),
+    },
+    {
+        "id": "look", "section": "Make It Yours", "nav": "Choose your desktop",
+        "title": "Choose your desktop",
+        "lead": ("Easy Read, Horizon, Breeze, or Ember — pick the layout that feels most familiar. "
+                 "Switching is instant and nothing on your computer is lost, so feel free to try each one."),
+        "actions": [("Open Layout Picker", ["poiema-layout-picker"])],
+        "tip": "Change it later: Poiema Home → My Computer → Desktop Look.",
+    },
+    {
+        "id": "comfort", "section": "Make It Yours", "nav": "Make things comfortable",
+        "title": "Make things comfortable",
+        "lead": "Adjust text size, display scaling, contrast, and icon size until everything is easy to read.",
+        "bullets": [
+            ("Bigger text and buttons", "Display scaling makes everything on screen larger at once."),
+            ("Light or dark", "Pick the look that is easiest on your eyes."),
+            ("Wallpaper", "Choose a background picture from the Poiema Light and Dark gallery."),
+        ],
+        "actions": [("Display Settings", ["cosmic-settings"]),
+                    ("Change Wallpaper", ["cosmic-settings", "wallpaper"])],
+        "tip": "Find these later: open Poiema Home and type “text size”, “display”, or “wallpaper”.",
+    },
+    {
+        "id": "accounts", "section": "Make It Yours", "nav": "Connect your accounts",
+        "title": "Connect your accounts",
+        "lead": "Sign in to Google, Microsoft / Outlook, or Nextcloud for files and calendar.",
+        "bullets": [
+            ("Your calendar, built in", "Appointments show up when you click the clock on your bar."),
+            ("Optional", "You can skip this now and connect accounts whenever you like."),
+        ],
+        "actions": [("Sign In to Accounts", ["gnome-online-accounts-gtk"])],
+        "tip": "Find it later: Poiema Home → My Computer → Online Accounts.",
+    },
+    {
+        "id": "desktop", "section": "Find Your Way Around", "nav": "Your desktop bar",
+        "title": "Your desktop bar",
+        "lead": "Everything starts from the bar on your screen. Here is what each part does in your current layout.",
+    },
+    {
+        "id": "home", "section": "Find Your Way Around", "nav": "Meet Poiema Home",
+        "title": "Meet Poiema Home",
+        "lead": ("Poiema Home is your Start menu — one calm place for your files, settings, "
+                 "the apps you have, and new apps to get."),
+        "actions": [("Open Poiema Home", ["poiema-home"])],
+        "tip": ("Poiema Home closes when you click outside it or press Esc — that's normal. "
+                "Just click the Home button again to bring it back."),
+    },
+    {
+        "id": "computer", "section": "Find Your Way Around", "nav": "My Computer",
+        "title": "My Computer: files and settings",
+        "lead": "The first tab in Poiema Home. Click any row to open it.",
+        "actions": [("Show Me My Computer", ["poiema-home", "--tab=computer"])],
+        "tip": "Use the ☆ next to Files & Photos to pin it to your bar for one-click access.",
+    },
+    {
+        "id": "myapps", "section": "Find Your Way Around", "nav": "My Apps",
+        "title": "My Apps: everything you have",
+        "lead": "The second tab lists every app and website app on this computer.",
+        "actions": [("Show Me My Apps", ["poiema-home", "--tab=my-apps"])],
+        "tip": "Poiema keeps the system itself up to date on its own — Check for Updates is only for your added apps.",
+    },
+    {
+        "id": "getapps", "section": "Find Your Way Around", "nav": "Get Apps",
+        "title": "Get Apps: your everyday apps",
+        "lead": "Install browsers, email, video calls, documents, and website apps.",
+        "actions": [("Open Get Apps", GET_APPS_CMD)],
+        "tip": "Good first picks: a web browser, an email app, and Zoom for video calls with family.",
+    },
+    {
+        "id": "safety", "section": "Stay Safe", "nav": "You're protected",
+        "title": "Your computer is protected",
+        "lead": ("Poiema automatically protects its core system and keeps a previous working "
+                 "version available if an update causes trouble."),
+    },
+    {
+        "id": "done", "section": "Finish", "nav": "Quick answers",
+        "title": "You're all set!",
+        "lead": "Keep this list handy. Each answer starts from Poiema Home.",
+    },
+]
+
+PAGE_IDS = [p["id"] for p in PAGES]
+
+
+def page_index(page_id: str | None) -> int:
+    """Index of ``page_id`` in PAGES (0 if unknown)."""
+    if page_id and page_id in PAGE_IDS:
+        return PAGE_IDS.index(page_id)
+    return 0
+
+
+def quick_reference(layout: str | None) -> list[tuple[str, str, list[str] | None]]:
+    """(question, answer, optional command) rows for the final page."""
+    return [
+        ("Open an app", "Click it on your bar, or Poiema Home → My Apps.", ["poiema-home", "--tab=my-apps"]),
+        ("Install a new app", "Poiema Home → Get Apps, then click Get.", GET_APPS_CMD),
+        ("Put a website on my desktop", "Poiema Home → Get Apps → + Add a Website.", GET_APPS_CMD),
+        ("Find a file or photo", "Poiema Home → My Computer → Files & Photos.", ["poiema-home", "--tab=computer"]),
+        ("Wi-Fi, sound, or printers", "Poiema Home → My Computer → Settings, or search “printer”.", ["cosmic-settings"]),
+        ("Change the wallpaper", "Type “wallpaper” in Poiema Home's search.", ["cosmic-settings", "wallpaper"]),
+        ("Switch my desktop look", "Poiema Home → My Computer → Desktop Look.", ["poiema-layout-picker"]),
+        ("Let family help me", "Poiema Home → My Computer → Get Remote Help.", ["poiema-home", "--tab=computer"]),
+        ("Restart or shut down", f"Use {power_hint(layout)}.", None),
+        ("See this guide again", "Poiema Home → My Computer → Welcome Guide.", None),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Autostart flag & CLI
+# ---------------------------------------------------------------------------
+
+def shows_at_login(flag: Path = FLAG_FILE) -> bool:
+    return not flag.exists()
+
+
+def set_show_at_login(show: bool, flag: Path = FLAG_FILE) -> None:
+    if show:
+        flag.unlink(missing_ok=True)
+    else:
+        flag.parent.mkdir(parents=True, exist_ok=True)
+        flag.touch()
+
+
+def parse_args(argv: list[str]) -> tuple[bool, str | None]:
+    """Return (autostart, start_page_id)."""
+    autostart = False
+    start_page = None
+    it = iter(argv)
+    for arg in it:
+        if arg == "--autostart":
+            autostart = True
+        elif arg.startswith("--page="):
+            start_page = arg.split("=", 1)[1].strip() or None
+        elif arg == "--page":
+            start_page = next(it, None)
+    if start_page not in PAGE_IDS:
+        start_page = None
+    return autostart, start_page
+
+
+def launch(cmd: list[str]) -> None:
+    target = cmd if shutil.which(cmd[0]) else ["cosmic-settings"]
+    try:
+        subprocess.Popen(target, start_new_session=True)
+    except Exception as exc:  # noqa: BLE001 - never crash the guide over a launcher
+        print(f"Failed to launch {target}: {exc}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------------------
+# GUI
+# ---------------------------------------------------------------------------
+
 CSS = """
-window {
-    background-color: #f8f9fb;
-    color: #1e293b;
+window.poiema-welcome { background-color: #f8f9fb; color: #1e293b; }
+
+.sidebar { background-color: #eef2f7; border-right: 1px solid #d5dce6; }
+.sidebar-brand { font-size: 16px; font-weight: 700; color: #0f172a; }
+.sidebar-section { font-size: 11px; font-weight: 700; color: #64748b; letter-spacing: 1px; }
+button.nav-item {
+    background-image: none; background-color: transparent; border: none; box-shadow: none;
+    border-radius: 8px; padding: 5px 8px; min-height: 0; color: #334155;
 }
-.welcome-title {
-    font-size: 24px;
-    font-weight: 700;
-    color: #0f172a;
+button.nav-item:hover { background-color: #e2e8f0; }
+button.nav-item.nav-current { background-color: #ffffff; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10); }
+.nav-label { font-size: 14px; }
+.nav-current .nav-label { color: #0369a1; font-weight: 700; }
+.nav-dot {
+    min-width: 22px; min-height: 22px; border-radius: 999px;
+    font-size: 11px; font-weight: 700; background-color: #dbe3ec; color: #475569;
 }
-.welcome-subtitle {
-    font-size: 14px;
-    color: #475569;
-}
+.nav-visited .nav-dot { background-color: #dcfce7; color: #166534; }
+.nav-current .nav-dot { background-color: #0369a1; color: #ffffff; }
+
+.eyebrow { font-size: 12px; font-weight: 700; color: #0369a1; letter-spacing: 1px; }
+.page-title { font-size: 26px; font-weight: 700; color: #0f172a; }
+.page-lead { font-size: 15px; color: #334155; }
+
 .card {
-    background-color: #ffffff;
-    border: 1px solid #d5dce6;
-    border-radius: 12px;
-    padding: 12px 16px;
-    color: #1e293b;
+    background-color: #ffffff; border: 1px solid #d5dce6; border-radius: 12px;
+    padding: 12px 16px; color: #1e293b;
 }
-.step-badge {
-    background-color: #e0f2fe;
-    color: #0369a1;
-    font-size: 14px;
-    font-weight: 700;
-    border-radius: 999px;
-    min-width: 28px;
-    min-height: 28px;
+.card.current { border: 2px solid #0369a1; background-color: #f0f9ff; }
+.card-title { font-size: 15px; font-weight: 600; color: #0f172a; }
+.card-desc { font-size: 14px; color: #475569; }
+.tag {
+    background-color: #e0f2fe; color: #0369a1; font-size: 11px; font-weight: 700;
+    border-radius: 999px; padding: 2px 8px;
 }
-.card-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: #0f172a;
+.tag.green { background-color: #dcfce7; color: #166534; }
+
+.callout {
+    background-color: #0369a1; color: #ffffff; font-size: 11px; font-weight: 700;
+    border-radius: 999px; min-width: 20px; min-height: 20px;
 }
-.card-desc {
-    font-size: 13px;
-    color: #475569;
+.legend-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+.legend-text { font-size: 14px; color: #475569; }
+
+.tip {
+    background-color: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;
+    padding: 10px 14px;
 }
+.tip-text { font-size: 13px; color: #1e3a8a; }
+
 .protected-card {
-    background-color: #f4faf6;
-    border: 1px solid #bbf7d0;
-    border-radius: 12px;
-    padding: 14px 16px;
-    color: #1e293b;
+    background-color: #f4faf6; border: 1px solid #bbf7d0; border-radius: 12px;
+    padding: 14px 16px; color: #1e293b;
 }
-.shield-icon {
-    color: #15803d;
-}
-.protected-title {
-    font-size: 15px;
-    font-weight: 700;
-    color: #14532d;
-}
-.protected-subhead {
-    font-size: 14px;
-    font-weight: 600;
-    color: #0f172a;
-}
-.protected-meta {
-    font-size: 12px;
-    color: #475569;
-}
+.shield-icon { color: #15803d; }
+.protected-title { font-size: 15px; font-weight: 700; color: #14532d; }
+.protected-subhead { font-size: 14px; font-weight: 600; color: #0f172a; }
+.protected-meta { font-size: 12px; color: #475569; }
 .protected-badge {
-    background-color: #dcfce7;
-    color: #166534;
-    font-size: 12px;
-    font-weight: 700;
-    border-radius: 999px;
-    padding: 4px 10px;
+    background-color: #dcfce7; color: #166534; font-size: 12px; font-weight: 700;
+    border-radius: 999px; padding: 4px 10px;
 }
-separator.soft-divider {
-    background-color: #d1e7d8;
-    min-height: 1px;
-    margin-top: 2px;
-    margin-bottom: 2px;
-}
+separator.soft-divider { background-color: #d1e7d8; min-height: 1px; margin-top: 2px; margin-bottom: 2px; }
+
 button.poiema-action {
-    background-image: none;
-    background-color: #0369a1;
-    color: #ffffff;
-    font-weight: 600;
-    border-radius: 8px;
-    padding: 8px 14px;
-    border: none;
+    background-image: none; background-color: #0369a1; color: #ffffff; font-weight: 600;
+    border-radius: 8px; padding: 8px 16px; border: none;
 }
-button.poiema-action:hover {
-    background-color: #075985;
+button.poiema-action:hover { background-color: #075985; }
+button.poiema-secondary {
+    background-image: none; background-color: #e0f2fe; color: #0369a1; font-weight: 600;
+    border-radius: 8px; padding: 8px 16px; border: none; box-shadow: none;
 }
+button.poiema-secondary:hover { background-color: #bae6fd; }
 button.poiema-link {
-    background-image: none;
-    background-color: transparent;
-    border: none;
-    box-shadow: none;
-    color: #0369a1;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 0 4px;
-    min-height: 0;
-    min-width: 0;
+    background-image: none; background-color: transparent; border: none; box-shadow: none;
+    color: #0369a1; font-size: 13px; font-weight: 600; padding: 0 4px; min-height: 0; min-width: 0;
 }
-button.poiema-link:hover {
-    text-decoration: underline;
+button.poiema-link:hover { text-decoration: underline; }
+
+.footer-bar { background-color: #ffffff; border-top: 1px solid #d5dce6; }
+.step-count { font-size: 13px; color: #64748b; }
+
+/* ---- Illustrations ---- */
+.mock-screen {
+    border-radius: 12px; border: 1px solid #cbd5e1;
+    background-image: linear-gradient(180deg, #7dbbf0 0%, #cde6fb 58%, #9ccf9a 100%);
 }
+.mock-screen.mock-dark { background-image: linear-gradient(180deg, #1e293b 0%, #334155 62%, #3b4a3a 100%); }
+.mock-bar {
+    background-color: rgba(248, 250, 252, 0.94); padding: 6px 10px;
+    border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
+}
+.mock-topbar {
+    background-color: rgba(15, 23, 42, 0.60); padding: 3px 10px;
+    border-top-left-radius: 11px; border-top-right-radius: 11px;
+}
+.mock-topbar label { color: #ffffff; font-size: 11px; font-weight: 700; }
+.mock-dock { background-color: rgba(248, 250, 252, 0.88); border-radius: 14px; padding: 6px; }
+.mock-pill { background-color: rgba(255, 255, 255, 0.92); border-radius: 999px; padding: 4px 10px; }
+.mock-tile { background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 4px 8px; }
+.mock-tile-label { font-size: 10px; font-weight: 700; color: #1e293b; }
+.mock-big { font-size: 15px; font-weight: 700; color: #0f172a; }
+.mock-small { font-size: 10px; color: #475569; }
+
+.mock-window { background-color: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; }
+.mock-header { padding: 9px 12px; border-bottom: 1px solid #e2e8f0; }
+.mock-title { font-size: 13px; font-weight: 700; color: #0f172a; }
+.mock-tab { font-size: 11px; padding: 3px 9px; border-radius: 999px; color: #475569; }
+.mock-tab.active { background-color: #0369a1; color: #ffffff; font-weight: 700; }
+.mock-search {
+    padding: 6px 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+    background-color: #f8fafc; color: #64748b; font-size: 11px;
+}
+.mock-row { padding: 6px 12px; border-top: 1px solid #f1f5f9; }
+.mock-row-title { font-size: 12px; font-weight: 700; color: #0f172a; }
+.mock-row-sub { font-size: 10px; color: #64748b; }
+.mock-btn {
+    background-color: #0369a1; color: #ffffff; font-size: 10px; font-weight: 700;
+    border-radius: 6px; padding: 2px 10px;
+}
+.mock-btn-soft {
+    background-color: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 700;
+    border-radius: 6px; padding: 2px 10px;
+}
+.mock-chip {
+    font-size: 10px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid #cbd5e1; color: #334155;
+}
+.mock-chip.active { background-color: #0f172a; color: #ffffff; border-color: #0f172a; }
+.mock-star { font-size: 13px; color: #94a3b8; }
+.mock-star.on { color: #d97706; }
+.mock-footer { padding: 6px 12px; border-top: 1px solid #e2e8f0; }
+.mock-footer label { font-size: 10px; color: #64748b; }
+.mock-icon-tile { border-radius: 7px; min-width: 24px; min-height: 24px; color: #ffffff; font-size: 11px; font-weight: 700; }
 """
 
+Gtk = None  # populated by _load_gtk()
+Gdk = None
+GLib = None
 
-class PoiemaWelcomeApp(Gtk.Application):
-    def __init__(self):
-        super().__init__(application_id="org.projectpoiema.Welcome")
 
-    def do_activate(self):
+def _load_gtk() -> None:
+    global Gtk, Gdk, GLib
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk as _Gdk, GLib as _GLib, Gtk as _Gtk
+
+    Gtk, Gdk, GLib = _Gtk, _Gdk, _GLib
+
+
+# ---- tiny widget helpers ---------------------------------------------------
+
+def _css(widget, classes: str):
+    for cls in classes.split():
+        widget.add_css_class(cls)
+    return widget
+
+
+def _label(text: str, classes: str = "", wrap: bool = True, xalign: float = 0.0):
+    lbl = Gtk.Label(label=text, xalign=xalign)
+    if wrap:
+        lbl.set_wrap(True)
+    return _css(lbl, classes)
+
+
+def _box(vertical: bool = True, spacing: int = 0, classes: str = ""):
+    orient = Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL
+    return _css(Gtk.Box(orientation=orient, spacing=spacing), classes)
+
+
+def _spacer(vertical: bool = False):
+    s = Gtk.Box()
+    if vertical:
+        s.set_vexpand(True)
+    else:
+        s.set_hexpand(True)
+    return s
+
+
+def _icon(names, size: int):
+    if isinstance(names, str):
+        names = [names]
+    chosen = names[-1]
+    display = Gdk.Display.get_default()
+    if display is not None:
+        theme = Gtk.IconTheme.get_for_display(display)
+        for name in names:
+            if theme.has_icon(name):
+                chosen = name
+                break
+    img = Gtk.Image.new_from_icon_name(chosen)
+    img.set_pixel_size(size)
+    return img
+
+
+def _callout_badge(num: int):
+    badge = _label(str(num), "callout", wrap=False, xalign=0.5)
+    badge.set_halign(Gtk.Align.CENTER)
+    badge.set_valign(Gtk.Align.CENTER)
+    return badge
+
+
+def _with_callout(widget, num: int | None):
+    """Overlay a numbered callout on the top-right corner of ``widget``."""
+    if num is None:
+        return widget
+    widget.set_margin_top(10)
+    widget.set_margin_end(14)
+    overlay = Gtk.Overlay()
+    overlay.set_child(widget)
+    badge = _callout_badge(num)
+    badge.set_halign(Gtk.Align.END)
+    badge.set_valign(Gtk.Align.START)
+    overlay.add_overlay(badge)
+    return overlay
+
+
+_TILE_COLORS_INSTALLED: set[str] = set()
+
+
+def _letter_tile(letter: str, color: str):
+    """Small colored monogram tile, like the accent tiles in Poiema Home."""
+    cls = "tile-" + color.lstrip("#").lower()
+    if cls not in _TILE_COLORS_INSTALLED:
+        prov = Gtk.CssProvider()
+        prov.load_from_data(f".{cls} {{ background-color: {color}; }}".encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        _TILE_COLORS_INSTALLED.add(cls)
+    tile = _label(letter, "mock-icon-tile " + cls, wrap=False, xalign=0.5)
+    tile.set_valign(Gtk.Align.CENTER)
+    return tile
+
+
+# ---- desktop bar mock ------------------------------------------------------
+
+def _bar_tile(icon_names, text: str | None, num: int | None, big: bool = False):
+    tile = _box(True, 1, "mock-tile")
+    tile.append(_icon(icon_names, 22 if big else 18))
+    if text:
+        tile.append(_label(text, "mock-tile-label", wrap=False, xalign=0.5))
+    return _with_callout(tile, num)
+
+
+def _status_group(num: int | None, pill: bool):
+    grp = _box(False, 6, "mock-pill" if pill else "")
+    for names in (["preferences-system-notifications-symbolic", "notification-symbolic"],
+                  ["network-wireless-symbolic"],
+                  ["audio-volume-high-symbolic"],
+                  ["battery-good-symbolic", "battery-symbolic"]):
+        grp.append(_icon(names, 14))
+    grp.set_valign(Gtk.Align.CENTER)
+    return _with_callout(grp, num)
+
+
+def build_desktop_mock(layout: str | None, numbers: dict[str, int]):
+    n = numbers.get
+    screen = _box(True, 0, "mock-screen")
+    screen.set_size_request(500, 250)
+    screen.set_halign(Gtk.Align.START)
+    home_icons = ["poiema-home", "user-home-symbolic", "go-home-symbolic"]
+    app_icons = ["org.mozilla.firefox", "web-browser-symbolic"]
+    app2_icons = ["poiema-files", "folder-symbolic"]
+
+    if layout == "ember":
+        screen.add_css_class("mock-dark")
+
+    if layout in ("horizon", "ember"):
+        top = Gtk.CenterBox()
+        _css(top, "mock-topbar")
+        top.set_start_widget(_with_callout(_icon(["system-shutdown-symbolic"], 14), n("power")))
+        top.set_center_widget(_with_callout(_label("Wed 10:30 AM", wrap=False), n("clock")))
+        status = _box(False, 6)
+        for names in (["preferences-system-notifications-symbolic"], ["network-wireless-symbolic"],
+                      ["audio-volume-high-symbolic"], ["battery-good-symbolic"]):
+            status.append(_icon(names, 12))
+        top.set_end_widget(_with_callout(status, n("status")))
+        screen.append(top)
+
+        dock = _box(layout == "ember", 6, "mock-dock")
+        dock.append(_bar_tile(home_icons, None, n("home")))
+        dock.append(_bar_tile(app_icons, None, n("apps")))
+        dock.append(_bar_tile(app2_icons, None, None))
+        if layout == "horizon":
+            screen.append(_spacer(vertical=True))
+            dock.set_halign(Gtk.Align.CENTER)
+            dock.set_margin_bottom(10)
+            screen.append(dock)
+        else:
+            row = _box(False, 0)
+            row.set_vexpand(True)
+            dock.set_valign(Gtk.Align.CENTER)
+            dock.set_margin_start(10)
+            row.append(dock)
+            screen.append(row)
+        return screen
+
+    if layout == "easy-read":
+        top = _box(False, 0)
+        top.set_halign(Gtk.Align.END)
+        top.set_margin_top(8)
+        top.set_margin_end(10)
+        top.append(_status_group(n("status"), pill=True))
+        screen.append(top)
+        screen.append(_spacer(vertical=True))
+
+        bar = Gtk.CenterBox()
+        _css(bar, "mock-bar")
+        left = _box(False, 8)
+        left.append(_bar_tile(["system-shutdown-symbolic"], "Power", n("power"), big=True))
+        left.append(_bar_tile(home_icons, "Home", n("home"), big=True))
+        left.append(_bar_tile(app_icons, "Internet", n("apps"), big=True))
+        bar.set_start_widget(left)
+        right = _box(False, 10)
+        w = _box(True, 0)
+        w.append(_label("72°F", "mock-big", wrap=False, xalign=1))
+        w.append(_label("Sunny", "mock-small", wrap=False, xalign=1))
+        right.append(_with_callout(w, n("weather")))
+        right.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        c = _box(True, 0)
+        c.append(_label("10:30 AM", "mock-big", wrap=False, xalign=1))
+        c.append(_label("Wed, Dec 30", "mock-small", wrap=False, xalign=1))
+        right.append(_with_callout(c, n("clock")))
+        right.set_valign(Gtk.Align.CENTER)
+        bar.set_end_widget(right)
+        screen.append(bar)
+        return screen
+
+    # Breeze / unknown: one bottom taskbar
+    screen.append(_spacer(vertical=True))
+    bar = Gtk.CenterBox()
+    _css(bar, "mock-bar")
+    left = _box(False, 8)
+    left.append(_with_callout(_icon(["system-shutdown-symbolic"], 16), n("power")))
+    if n("weather"):
+        left.append(_with_callout(_icon(["weather-few-clouds-symbolic"], 16), n("weather")))
+    left.set_valign(Gtk.Align.CENTER)
+    bar.set_start_widget(left)
+    center = _box(False, 6)
+    center.append(_bar_tile(home_icons, None, n("home")))
+    center.append(_bar_tile(app_icons, None, n("apps")))
+    center.append(_bar_tile(app2_icons, None, None))
+    bar.set_center_widget(center)
+    right = _box(False, 10)
+    right.append(_status_group(n("status"), pill=False))
+    right.append(_with_callout(_label("10:30 AM", "mock-tile-label", wrap=False), n("clock")))
+    right.set_valign(Gtk.Align.CENTER)
+    bar.set_end_widget(right)
+    screen.append(bar)
+    return screen
+
+
+# ---- Poiema Home mock -------------------------------------------------------
+
+def _mock_row(letter, color, title, sub, trailing=None):
+    row = _box(False, 10, "mock-row")
+    row.append(_letter_tile(letter, color))
+    col = _box(True, 0)
+    col.set_hexpand(True)
+    col.append(_label(title, "mock-row-title", wrap=False))
+    if sub:
+        col.append(_label(sub, "mock-row-sub", wrap=False))
+    row.append(col)
+    for w in trailing or []:
+        w.set_valign(Gtk.Align.CENTER)
+        row.append(w)
+    return row
+
+
+def build_home_mock(active_tab: str, callouts: dict[str, int] | None = None):
+    """Schematic of the Poiema Home popup. ``callouts`` maps element keys to numbers."""
+    c = (callouts or {}).get
+    win = _box(True, 0, "mock-window")
+    win.set_size_request(500, -1)
+    win.set_halign(Gtk.Align.START)
+
+    header = _box(False, 8, "mock-header")
+    header.append(_icon(["poiema-home", "user-home-symbolic", "go-home-symbolic"], 18))
+    title = _label("Poiema Home", "mock-title", wrap=False)
+    title.set_hexpand(True)
+    header.append(title)
+    tabs = _box(False, 2)
+    for key, text in (("computer", "My Computer"), ("myapps", "My Apps"), ("getapps", "Get Apps")):
+        t = _label(text, "mock-tab", wrap=False, xalign=0.5)
+        if key == active_tab or (active_tab == "overview" and key == "computer"):
+            t.add_css_class("active")
+        tabs.append(t)
+    header.append(_with_callout(tabs, c("tabs")))
+    win.append(header)
+
+    search = _label("🔍  Find an app, setting, file, or website…", "mock-search", wrap=False)
+    search.set_hexpand(True)
+    sw = _with_callout(search, c("search"))
+    sw.set_margin_start(12)
+    sw.set_margin_end(12)
+    sw.set_margin_top(8)
+    sw.set_margin_bottom(6)
+    win.append(sw)
+
+    body = _box(True, 0)
+    if active_tab == "computer":
+        star = _label("☆", "mock-star", wrap=False)
+        body.append(_with_callout(_mock_row("F", "#0369A1", "Files & Photos",
+                                            "Documents, pictures, and cloud folders",
+                                            [star]), c("files")))
+        body.append(_with_callout(_mock_row("S", "#1D4ED8", "Settings",
+                                            "Text size, Wi-Fi, sound, and printers"), c("settings")))
+        body.append(_mock_row("D", "#5B21B6", "Desktop Look", "Switch between Easy Read, Breeze, Ember, and Horizon"))
+        body.append(_mock_row("A", "#1565C0", "Online Accounts", "Connect Google, Outlook, or Nextcloud"))
+        body.append(_with_callout(_mock_row("R", "#0F766E", "Get Remote Help",
+                                            "Let a trusted family member see your screen",
+                                            [_label("Set Up Help", "mock-btn", wrap=False)]), c("remote")))
+        foot = _box(False, 8, "mock-footer")
+        fl = _label("🛡  Protected automatically. Back up personal files anytime.", wrap=False)
+        fl.set_hexpand(True)
+        foot.append(fl)
+        foot.append(_label("Backups · Welcome Guide", wrap=False))
+        body.append(_with_callout(foot, c("backups")))
+    elif active_tab == "myapps":
+        note = _box(False, 8, "mock-row")
+        nl = _label("Click any app to open it. Use ★ to pin it to your bar.", "mock-row-sub", wrap=False)
+        nl.set_hexpand(True)
+        note.append(nl)
+        note.append(_with_callout(_label("Check for Updates", "mock-btn-soft", wrap=False), c("updates")))
+        body.append(note)
+        body.append(_with_callout(_mock_row("F", "#E66000", "Firefox", "Web browser",
+                                            [_label("★", "mock-star on", wrap=False),
+                                             _label("🗑", "mock-star", wrap=False)]), c("open")))
+        body.append(_mock_row("L", "#15803D", "LibreOffice", "Letters, spreadsheets, and slides",
+                              [_with_callout(_label("☆", "mock-star", wrap=False), c("pin")),
+                               _with_callout(_label("🗑", "mock-star", wrap=False), c("remove"))]))
+        body.append(_mock_row("B", "#B91C1C", "My Bank", "Website app",
+                              [_label("☆", "mock-star", wrap=False), _label("🗑", "mock-star", wrap=False)]))
+    elif active_tab == "getapps":
+        intro = _box(False, 8, "mock-row")
+        il = _label("Trusted everyday apps, or add any favorite website.", "mock-row-sub", wrap=False)
+        il.set_hexpand(True)
+        intro.append(il)
+        intro.append(_with_callout(_label("+ Add a Website", "mock-btn-soft", wrap=False), c("website")))
+        body.append(intro)
+        chips = _box(False, 4, "mock-row")
+        for i, text in enumerate(("Popular", "Stay in Touch", "Web & Video", "Write & Docs", "Photos")):
+            chip = _label(text, "mock-chip", wrap=False, xalign=0.5)
+            if i == 0:
+                chip.add_css_class("active")
+            chips.append(chip)
+        body.append(_with_callout(chips, c("categories")))
+        body.append(_mock_row("Z", "#2D8CFF", "Zoom", "Video calls with family and friends",
+                              [_with_callout(_label("Get", "mock-btn", wrap=False), c("get"))]))
+        body.append(_mock_row("T", "#0A84FF", "Thunderbird", "Read and send email",
+                              [_label("Get", "mock-btn", wrap=False)]))
+        store = _box(False, 0, "mock-footer")
+        store.append(_label("Need specialized Linux software? Open Poiema App Store →", wrap=False))
+        body.append(_with_callout(store, c("store")))
+    else:  # "overview": a calm peek at the default My Computer tab
+        body.append(_mock_row("F", "#0369A1", "Files & Photos", "Documents, pictures, and cloud folders"))
+        body.append(_mock_row("S", "#1D4ED8", "Settings", "Text size, Wi-Fi, sound, and printers"))
+        body.append(_mock_row("D", "#5B21B6", "Desktop Look", "Switch styles anytime"))
+    win.append(body)
+
+    status = _box(False, 0, "mock-footer")
+    status.append(_label("Ready", wrap=False))
+    if active_tab == "overview":
+        win.append(_with_callout(status, c("status")))
+    else:
+        win.append(status)
+    return win
+
+
+# ---- page content -----------------------------------------------------------
+
+def _legend(items: list[tuple[int | None, str, str]]):
+    box = _box(True, 10)
+    for num, title, text in items:
+        row = _box(False, 10)
+        if num is not None:
+            badge = _callout_badge(num)
+            badge.set_valign(Gtk.Align.START)
+            row.append(badge)
+        col = _box(True, 1)
+        col.set_hexpand(True)
+        col.append(_label(title, "legend-title"))
+        col.append(_label(text, "legend-text"))
+        row.append(col)
+        box.append(row)
+    return box
+
+
+def _bullets(items: list[tuple[str, str]]):
+    return _legend([(None, t, d) for t, d in items])
+
+
+def _numbered(keys_titles: list[tuple[str, str, str]]):
+    """Assign sequential numbers; returns (numbers_by_key, legend_items)."""
+    numbers: dict[str, int] = {}
+    legend: list[tuple[int | None, str, str]] = []
+    for i, (key, title, text) in enumerate(keys_titles, start=1):
+        numbers[key] = i
+        legend.append((i, title, text))
+    return numbers, legend
+
+
+class WelcomeTour:
+    def __init__(self, start_page: str | None = None):
+        self.app = Gtk.Application(application_id=APP_ID)
+        self.app.connect("activate", self._on_activate)
+        self.index = page_index(start_page)
+        self.visited: set[int] = set()
+        self.win = None
+        self._suppress_toggle = False
+        self._finished_note = False
+
+    def run(self) -> int:
+        return self.app.run([])
+
+    # -- window ---------------------------------------------------------------
+    def _on_activate(self, _app):
+        if self.win is not None:
+            self.win.present()
+            return
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(),
-            provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        win = Gtk.ApplicationWindow(application=self)
+        win = Gtk.ApplicationWindow(application=self.app)
+        win.add_css_class("poiema-welcome")
         win.set_title("Welcome to Project Poiema")
-        win.set_default_size(640, 660)
+        win.set_default_size(960, 700)
         win.set_resizable(True)
+        self.win = win
 
-        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        root.set_margin_top(20)
-        root.set_margin_bottom(18)
-        root.set_margin_start(22)
-        root.set_margin_end(22)
-        win.set_child(root)
+        outer = _box(False, 0)
+        win.set_child(outer)
 
-        # Header
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        icon = Gtk.Image.new_from_icon_name("poiema-welcome")
-        icon.set_pixel_size(48)
-        header.append(icon)
+        # Sidebar
+        sidebar = _box(True, 2, "sidebar")
+        sidebar.set_size_request(250, -1)
+        brand = _box(False, 10)
+        brand.set_margin_top(20)
+        brand.set_margin_start(18)
+        brand.set_margin_end(14)
+        brand.set_margin_bottom(6)
+        brand.append(_icon(["poiema-welcome", "user-home-symbolic"], 32))
+        brand_col = _box(True, 0)
+        brand_col.append(_label("Welcome Guide", "sidebar-brand", wrap=False))
+        brand_col.append(_label("Project Poiema", "step-count", wrap=False))
+        brand.append(brand_col)
+        sidebar.append(brand)
 
-        title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        title = Gtk.Label(label="Welcome to Project Poiema", xalign=0)
-        title.add_css_class("welcome-title")
-        subtitle = Gtk.Label(
-            label="Create. Explore. Belong. — Let's get your computer ready.",
-            xalign=0,
-        )
-        subtitle.add_css_class("welcome-subtitle")
-        title_box.append(title)
-        title_box.append(subtitle)
-        header.append(title_box)
-        root.append(header)
+        self.nav_buttons = []
+        nav = _box(True, 2)
+        nav.set_margin_start(10)
+        nav.set_margin_end(10)
+        current_section = None
+        for i, page in enumerate(PAGES):
+            if page["section"] != current_section:
+                current_section = page["section"]
+                sec = _label(current_section.upper(), "sidebar-section", wrap=False)
+                sec.set_margin_top(14)
+                sec.set_margin_bottom(2)
+                sec.set_margin_start(8)
+                nav.append(sec)
+            btn = Gtk.Button()
+            btn.add_css_class("nav-item")
+            row = _box(False, 10)
+            dot = _label(str(i + 1), "nav-dot", wrap=False, xalign=0.5)
+            dot.set_valign(Gtk.Align.CENTER)
+            row.append(dot)
+            row.append(_label(page["nav"], "nav-label", wrap=False))
+            btn.set_child(row)
+            btn.connect("clicked", lambda _b, idx=i: self.go(idx))
+            btn._dot = dot
+            nav.append(btn)
+            self.nav_buttons.append(btn)
+        nav_scroll = Gtk.ScrolledWindow()
+        nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        nav_scroll.set_vexpand(True)
+        nav_scroll.set_child(nav)
+        sidebar.append(nav_scroll)
+        outer.append(sidebar)
 
-        # Scrollable setup list + protection reassurance card
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_vexpand(True)
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # Main column
+        main = _box(True, 0)
+        main.set_hexpand(True)
+        outer.append(main)
 
-        cards_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        scroll.set_child(cards_box)
-        root.append(scroll)
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(150)
+        self.stack.set_vexpand(True)
+        main.append(self.stack)
 
-        steps = [
-            (
-                "1",
-                "Choose your desktop",
-                "Easy Read, Horizon, Breeze, or Ember — switch layouts anytime.",
-                "Open Layout Picker",
-                ["poiema-layout-picker"],
-            ),
-            (
-                "2",
-                "Make things comfortable",
-                "Adjust text size, display scaling, contrast, and icon size.",
-                "Display Settings",
-                ["cosmic-settings"],
-            ),
-            (
-                "3",
-                "Connect your accounts",
-                "Sign in to Google, Microsoft / Outlook, or Nextcloud for files and calendar.",
-                "Sign In to Accounts",
-                ["gnome-online-accounts-gtk"],
-            ),
-            (
-                "4",
-                "Get your everyday apps",
-                "Install browsers, email, video calls, documents, and website apps.",
-                "Open Get Apps",
-                ["poiema-home", "--tab=get-apps"],
-            ),
-        ]
+        footer = _box(False, 12, "footer-bar")
+        inner = _box(False, 12)
+        inner.set_margin_top(12)
+        inner.set_margin_bottom(12)
+        inner.set_margin_start(24)
+        inner.set_margin_end(24)
+        inner.set_hexpand(True)
+        footer.append(inner)
 
-        for num, heading, desc, btn_label, cmd in steps:
-            cards_box.append(self._build_card(num, heading, desc, btn_label, cmd))
+        self.login_check = Gtk.CheckButton(label="Show this guide when I log in")
+        self.login_check.set_active(shows_at_login())
+        self.login_check.connect("toggled", self._on_toggle_autostart)
+        inner.append(self.login_check)
+        inner.append(_spacer())
+        self.step_label = _label("", "step-count", wrap=False)
+        self.step_label.set_valign(Gtk.Align.CENTER)
+        inner.append(self.step_label)
+        self.back_btn = Gtk.Button(label="Back")
+        self.back_btn.connect("clicked", lambda *_: self.go(self.index - 1))
+        inner.append(self.back_btn)
+        self.next_btn = Gtk.Button(label="Next")
+        self.next_btn.add_css_class("poiema-action")
+        self.next_btn.connect("clicked", self._on_next)
+        inner.append(self.next_btn)
+        main.append(footer)
 
-        # Reassurance card replacing mandatory Step 5
-        cards_box.append(self._build_protected_card())
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", self._on_key)
+        win.add_controller(keys)
 
-        # Footer
-        footer = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        check = Gtk.CheckButton(label="Show this window when I log in")
-        check.set_active(not FLAG_FILE.exists())
-        check.connect("toggled", self._on_toggle_autostart)
-        check.set_hexpand(True)
-        footer.append(check)
-
-        done_btn = Gtk.Button(label="Done")
-        done_btn.connect("clicked", lambda *_: win.close())
-        footer.append(done_btn)
-        root.append(footer)
-
+        self._old_child = None
+        self.go(self.index)
         win.present()
 
-    def _build_card(self, step_num, title_text, desc_text, btn_label, cmd):
-        card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        card.add_css_class("card")
+    # -- navigation -------------------------------------------------------------
+    def go(self, idx: int):
+        idx = max(0, min(len(PAGES) - 1, idx))
+        self.index = idx
+        self.visited.add(idx)
+        page = PAGES[idx]
 
-        badge = Gtk.Label(label=step_num)
-        badge.add_css_class("step-badge")
-        badge.set_halign(Gtk.Align.CENTER)
-        badge.set_valign(Gtk.Align.CENTER)
-        card.append(badge)
+        if page["id"] == "done" and not self._finished_note:
+            # Finishing the tour turns off the login popup (user can re-enable it).
+            self._finished_note = True
+            if self.login_check.get_active():
+                self.login_check.set_active(False)
 
-        text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        text_box.set_hexpand(True)
+        child = self._build_page(page)
+        old = self.stack.get_visible_child()
+        self.stack.add_child(child)
+        self.stack.set_visible_child(child)
+        if old is not None:
+            GLib.timeout_add(260, self._remove_child, old)
 
-        title = Gtk.Label(label=title_text, xalign=0)
-        title.add_css_class("card-title")
-        desc = Gtk.Label(label=desc_text, xalign=0)
-        desc.set_wrap(True)
-        desc.add_css_class("card-desc")
+        for i, btn in enumerate(self.nav_buttons):
+            for cls in ("nav-current", "nav-visited"):
+                btn.remove_css_class(cls)
+            if i == idx:
+                btn.add_css_class("nav-current")
+                btn._dot.set_text(str(i + 1))
+            elif i in self.visited:
+                btn.add_css_class("nav-visited")
+                btn._dot.set_text("✓")
+            else:
+                btn._dot.set_text(str(i + 1))
 
-        text_box.append(title)
-        text_box.append(desc)
-        card.append(text_box)
-
-        btn = Gtk.Button(label=btn_label)
-        btn.add_css_class("poiema-action")
-        btn.set_valign(Gtk.Align.CENTER)
-        btn.connect("clicked", lambda *_: self._launch(cmd))
-        card.append(btn)
-
-        return card
-
-    def _build_protected_card(self):
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        card.add_css_class("protected-card")
-
-        # Top row: shield icon + heading
-        top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        shield = Gtk.Image.new_from_icon_name("security-high-symbolic")
-        shield.set_pixel_size(18)
-        shield.add_css_class("shield-icon")
-        top_row.append(shield)
-
-        heading = Gtk.Label(label="Your computer is protected", xalign=0)
-        heading.add_css_class("protected-title")
-        top_row.append(heading)
-        card.append(top_row)
-
-        core_desc = Gtk.Label(
-            label=(
-                "Poiema automatically protects its core system and keeps a previous "
-                "working version available if an update causes trouble."
-            ),
-            xalign=0,
-        )
-        core_desc.set_wrap(True)
-        core_desc.add_css_class("card-desc")
-        card.append(core_desc)
-
-        divider = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-        divider.add_css_class("soft-divider")
-        card.append(divider)
-
-        subhead = Gtk.Label(label="Keep your personal files safe, too.", xalign=0)
-        subhead.add_css_class("protected-subhead")
-        card.append(subhead)
-
-        files_desc = Gtk.Label(
-            label=(
-                "You can optionally connect cloud storage or set up a backup drive "
-                "whenever you're ready."
-            ),
-            xalign=0,
-        )
-        files_desc.set_wrap(True)
-        files_desc.add_css_class("card-desc")
-        card.append(files_desc)
-
-        # Bottom row: calm reassurance + optional backup link + green badge
-        meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        meta_left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        meta_left.set_hexpand(True)
-
-        note = Gtk.Label(label="No setup required to continue.", xalign=0)
-        note.add_css_class("protected-meta")
-        meta_left.append(note)
-
-        if shutil.which("deja-dup"):
-            backup_link = Gtk.Button(label="Set up backup drive")
-            backup_link.add_css_class("poiema-link")
-            backup_link.set_valign(Gtk.Align.CENTER)
-            backup_link.connect("clicked", lambda *_: self._launch(["deja-dup"]))
-            meta_left.append(backup_link)
-
-        meta_row.append(meta_left)
-
-        badge = Gtk.Label(label="Protected")
-        badge.add_css_class("protected-badge")
-        badge.set_valign(Gtk.Align.CENTER)
-        meta_row.append(badge)
-
-        card.append(meta_row)
-        return card
-
-    def _launch(self, cmd):
-        target = cmd if shutil.which(cmd[0]) else ["cosmic-settings"]
-        try:
-            subprocess.Popen(target, start_new_session=True)
-        except Exception as exc:
-            print(f"Failed to launch {target}: {exc}", file=sys.stderr)
-
-    def _on_toggle_autostart(self, check_btn):
-        if check_btn.get_active():
-            FLAG_FILE.unlink(missing_ok=True)
+        self.step_label.set_text(f"Step {idx + 1} of {len(PAGES)}")
+        self.back_btn.set_sensitive(idx > 0)
+        if idx == 0:
+            self.next_btn.set_label("Start the Tour")
+        elif idx == len(PAGES) - 1:
+            self.next_btn.set_label("Finish")
         else:
-            FLAG_FILE.parent.mkdir(parents=True, exist_ok=True)
-            FLAG_FILE.touch()
+            self.next_btn.set_label("Next")
+        self.win.set_default_widget(self.next_btn)
+        self.next_btn.grab_focus()
+
+    def _remove_child(self, child):
+        if child.get_parent() is self.stack and child is not self.stack.get_visible_child():
+            self.stack.remove(child)
+        return False
+
+    def _on_next(self, *_):
+        if self.index >= len(PAGES) - 1:
+            self.win.close()
+        else:
+            self.go(self.index + 1)
+
+    def _on_key(self, _ctrl, keyval, _code, state):
+        alt = bool(state & Gdk.ModifierType.ALT_MASK)
+        if (alt and keyval == Gdk.KEY_Right) or keyval == Gdk.KEY_Page_Down:
+            self._on_next()
+            return True
+        if (alt and keyval == Gdk.KEY_Left) or keyval == Gdk.KEY_Page_Up:
+            self.go(self.index - 1)
+            return True
+        return False
+
+    def _on_toggle_autostart(self, check):
+        set_show_at_login(check.get_active())
+
+    # -- page building ------------------------------------------------------------
+    def _build_page(self, page: dict):
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        col = _box(True, 16)
+        col.set_margin_top(28)
+        col.set_margin_bottom(24)
+        col.set_margin_start(36)
+        col.set_margin_end(36)
+        scroll.set_child(col)
+
+        col.append(_label(page["section"].upper(), "eyebrow", wrap=False))
+        col.append(_label(page["title"], "page-title"))
+        lead_text = page["lead"]
+        layout = detect_current_layout()
+        if page["id"] == "home":
+            lead_text = f"{lead_text} {home_button_hint(layout)}"
+        col.append(_label(lead_text, "page-lead"))
+
+        builder = getattr(self, f"_body_{page['id']}", None)
+        if builder is not None:
+            body = builder(layout)
+            if body is not None:
+                col.append(body)
+        if page.get("bullets"):
+            col.append(_bullets(page["bullets"]))
+
+        actions = page.get("actions") or []
+        if actions:
+            row = _box(False, 10)
+            for i, (label, cmd) in enumerate(actions):
+                btn = Gtk.Button(label=label)
+                btn.add_css_class("poiema-action" if i == 0 else "poiema-secondary")
+                btn.connect("clicked", lambda _b, c=cmd: launch(c))
+                row.append(btn)
+            col.append(row)
+
+        if page.get("tip"):
+            tip = _box(False, 10, "tip")
+            tip.append(_icon(["dialog-information-symbolic", "help-about-symbolic"], 16))
+            tip.append(_label(page["tip"], "tip-text"))
+            col.append(tip)
+        return scroll
+
+    def _body_welcome(self, _layout):
+        box = _box(True, 10)
+        for num, title, desc, target in (
+            ("1", "Make it yours", "Pick a desktop look, make text comfortable, and connect your accounts.", "look"),
+            ("2", "Find your way around", "Learn your desktop bar and Poiema Home — where everything lives.", "desktop"),
+            ("3", "Stay safe", "See how Poiema protects itself, and how to back up your files.", "safety"),
+        ):
+            card = _box(False, 14, "card")
+            badge = _label(num, "nav-dot", wrap=False, xalign=0.5)
+            badge.set_valign(Gtk.Align.CENTER)
+            card.append(badge)
+            text = _box(True, 2)
+            text.set_hexpand(True)
+            text.append(_label(title, "card-title"))
+            text.append(_label(desc, "card-desc"))
+            card.append(text)
+            jump = Gtk.Button(label="Go")
+            jump.add_css_class("poiema-secondary")
+            jump.set_valign(Gtk.Align.CENTER)
+            jump.connect("clicked", lambda _b, t=target: self.go(page_index(t)))
+            card.append(jump)
+            box.append(card)
+
+        skip = Gtk.Button(label="Already know your way around? Skip to the quick answers →")
+        skip.add_css_class("poiema-link")
+        skip.set_halign(Gtk.Align.START)
+        skip.connect("clicked", lambda *_: self.go(len(PAGES) - 1))
+        box.append(skip)
+        return box
+
+    def _body_look(self, layout):
+        box = _box(True, 8)
+        for lid, name, tag, desc in LAYOUT_CHOICES:
+            card = _box(False, 12, "card")
+            if lid == layout:
+                card.add_css_class("current")
+            text = _box(True, 2)
+            text.set_hexpand(True)
+            head = _box(False, 8)
+            head.append(_label(name, "card-title", wrap=False))
+            head.append(_label(tag, "tag", wrap=False))
+            text.append(head)
+            text.append(_label(desc, "card-desc"))
+            card.append(text)
+            if lid == layout:
+                cur = _label("In use", "tag green", wrap=False)
+                cur.set_valign(Gtk.Align.CENTER)
+                card.append(cur)
+            box.append(card)
+        return box
+
+    def _body_desktop(self, layout):
+        box = _box(True, 14)
+        name = LAYOUT_NAMES.get(layout)
+        if name:
+            box.append(_label(f"You're using the {name} layout. If you switch layouts, this page updates to match.",
+                              "card-desc"))
+        numbers, legend = _numbered(bar_guide(layout))
+        box.append(build_desktop_mock(layout, numbers))
+        box.append(_legend(legend))
+        return box
+
+    def _body_home(self, _layout):
+        box = _box(True, 14)
+        callouts = {"tabs": 1, "search": 2, "status": 3}
+        box.append(build_home_mock("overview", callouts))
+        box.append(_legend([
+            (1, "Three tabs", "My Computer for files and settings, My Apps for what you have, "
+                              "Get Apps for new apps. The next pages cover each one."),
+            (2, "Search anything", "Type what you want in plain words — “printer”, “wallpaper”, "
+                                   "“video call”, or an app's name. Press Enter to open the top result. "
+                                   "Type a website like “mybank.com” to turn it into a desktop app."),
+            (3, "Status line", "Shows what Poiema Home is doing, like “Installing Zoom…”. "
+                               "You can close Home while an app installs — it keeps going."),
+        ]))
+        return box
+
+    def _body_computer(self, _layout):
+        box = _box(True, 14)
+        callouts = {"files": 1, "settings": 2, "remote": 3, "backups": 4}
+        box.append(build_home_mock("computer", callouts))
+        box.append(_legend([
+            (1, "Files & Photos", "Your documents, pictures, downloads, USB drives, and cloud folders."),
+            (2, "Settings", "Wi-Fi, sound, printers, Bluetooth, and text size. Desktop Look and "
+                            "Online Accounts sit right below it."),
+            (3, "Get Remote Help", "Click Set Up Help once. After that, a trusted family member can "
+                                   "see your screen and help — only when you let them."),
+            (4, "Backups & Welcome Guide", "Back up your personal files anytime, or reopen this guide."),
+        ]))
+        return box
+
+    def _body_myapps(self, _layout):
+        box = _box(True, 14)
+        callouts = {"open": 1, "pin": 2, "remove": 3, "updates": 4}
+        box.append(build_home_mock("myapps", callouts))
+        box.append(_legend([
+            (1, "Click to open", "Click anywhere on an app's row to open it."),
+            (2, "☆ Pin to your bar", "Click the star to add an app to your desktop bar. A filled ★ means it's pinned."),
+            (3, "Remove", "The trash can removes apps and website apps you added but no longer want."),
+            (4, "Check for Updates", "Brings your added apps up to date."),
+        ]))
+        return box
+
+    def _body_getapps(self, _layout):
+        box = _box(True, 14)
+        callouts = {"website": 1, "categories": 2, "get": 3, "store": 4}
+        box.append(build_home_mock("getapps", callouts))
+        box.append(_legend([
+            (1, "+ Add a Website", "Put your bank, church, email, or any favorite site on your desktop in its own clean window."),
+            (2, "Browse by category", "Popular, Stay in Touch, Web & Video, Write & Docs, Photos, Games & Books, and Tools."),
+            (3, "Get", "Installs the app. It takes a minute — you can keep using your computer. "
+                       "New apps appear in My Apps."),
+            (4, "Poiema App Store", "Need something specialized? The link at the bottom opens thousands more apps."),
+        ]))
+        return box
+
+    def _body_safety(self, _layout):
+        card = _box(True, 8, "protected-card")
+        top = _box(False, 8)
+        shield = _icon(["security-high-symbolic"], 18)
+        shield.add_css_class("shield-icon")
+        top.append(shield)
+        top.append(_label("Protected automatically", "protected-title", wrap=False))
+        card.append(top)
+        card.append(_label(
+            "Updates download quietly in the background and take effect the next time you restart — "
+            "never a surprise restart. If a restart ever goes wrong, Poiema goes back to the last "
+            "working version on its own.", "card-desc"))
+        div = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        div.add_css_class("soft-divider")
+        card.append(div)
+        card.append(_label("Keep your personal files safe, too.", "protected-subhead"))
+        card.append(_label(
+            "You can optionally connect cloud storage or set up a backup drive whenever you're ready.",
+            "card-desc"))
+
+        meta = _box(False, 10)
+        left = _box(False, 6)
+        left.set_hexpand(True)
+        left.append(_label("No setup required to continue.", "protected-meta", wrap=False))
+        if shutil.which("deja-dup"):
+            link = Gtk.Button(label="Set up backup drive")
+            link.add_css_class("poiema-link")
+            link.set_valign(Gtk.Align.CENTER)
+            link.connect("clicked", lambda *_: launch(["deja-dup"]))
+            left.append(link)
+        meta.append(left)
+        badge = _label("Protected", "protected-badge", wrap=False)
+        badge.set_valign(Gtk.Align.CENTER)
+        meta.append(badge)
+        card.append(meta)
+
+        box = _box(True, 14)
+        box.append(card)
+        box.append(_bullets([
+            ("Need a hand?", "Poiema Home → My Computer → Get Remote Help lets someone you trust see your screen and help."),
+            ("Backups later", "Poiema Home → My Computer → Backups, anytime."),
+        ]))
+        return box
+
+    def _body_done(self, layout):
+        box = _box(True, 12)
+        grid = Gtk.Grid()
+        grid.set_row_spacing(8)
+        grid.set_column_spacing(16)
+        for r, (q, a, cmd) in enumerate(quick_reference(layout)):
+            ql = _label(q, "legend-title", wrap=False)
+            ql.set_valign(Gtk.Align.CENTER)
+            al = _label(a, "legend-text")
+            al.set_hexpand(True)
+            al.set_valign(Gtk.Align.CENTER)
+            grid.attach(ql, 0, r, 1, 1)
+            grid.attach(al, 1, r, 1, 1)
+            if cmd:
+                btn = Gtk.Button(label="Show me")
+                btn.add_css_class("poiema-link")
+                btn.set_valign(Gtk.Align.CENTER)
+                btn.connect("clicked", lambda _b, c=cmd: launch(c))
+                grid.attach(btn, 2, r, 1, 1)
+        card = _box(True, 0, "card")
+        card.append(grid)
+        box.append(card)
+
+        tip = _box(False, 10, "tip")
+        tip.append(_icon(["emblem-ok-symbolic", "object-select-symbolic"], 16))
+        tip.append(_label(
+            "Tour complete — this guide won't pop up at login anymore (tick the box below if you'd like it to). "
+            "Reopen it anytime from Poiema Home → My Computer → Welcome Guide.", "tip-text"))
+        box.append(tip)
+        return box
+
+
+def run_gui(start_page: str | None = None) -> int:
+    _load_gtk()
+    return WelcomeTour(start_page).run()
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    autostart, start_page = parse_args(argv)
+    if autostart and FLAG_FILE.exists():
+        return 0
+    return run_gui(start_page)
 
 
 if __name__ == "__main__":
-    if "--autostart" in sys.argv and FLAG_FILE.exists():
-        sys.exit(0)
-    app = PoiemaWelcomeApp()
-    sys.exit(app.run([]))
+    sys.exit(main())
