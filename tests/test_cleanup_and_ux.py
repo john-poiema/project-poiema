@@ -512,6 +512,56 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         self.assertFalse(ns["open_windows_overview"]())
         self.assertEqual(launched, [])
 
+    def test_breeze_shares_poiema_weather_pill_and_drops_terra_applet(self):
+        breeze_wings = (
+            REPO_ROOT
+            / "files/usr/share/poiema/themes/breeze/com.system76.CosmicPanel.Panel/v1/plugins_wings"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("io.github.cosmic_utils.weather-applet", breeze_wings)
+
+        containerfile = (REPO_ROOT / "Containerfile").read_text(encoding="utf-8")
+        self.assertNotIn("cosmic-ext-applet-weather", containerfile)
+
+        easy_bar = (REPO_ROOT / "files/usr/bin/poiema-easy-bar").read_text(encoding="utf-8")
+        self.assertIn("--weather-only", easy_bar)
+        self.assertIn("org.poiema.WeatherPill", easy_bar)
+        self.assertIn("def _build_weather_menu(self, compact=False):", easy_bar)
+
+        apply_theme = (REPO_ROOT / "files/usr/bin/poiema-apply-theme").read_text(encoding="utf-8")
+        self.assertIn("poiema-weather-pill.desktop", apply_theme)
+        self.assertIn("Exec=/usr/bin/poiema-easy-bar --weather-only", apply_theme)
+
+        apply_bin = REPO_ROOT / "files/usr/bin/poiema-apply-theme"
+        themes_dir = REPO_ROOT / "files/usr/share/poiema/themes"
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config")
+            data = os.path.join(tmp, "data")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": tmp,
+                    "XDG_CONFIG_HOME": cfg,
+                    "XDG_DATA_HOME": data,
+                    "POIEMA_THEMES_DIR": str(themes_dir),
+                    "POIEMA_CONTRAST_BIN": "/bin/false",
+                }
+            )
+            easy_auto = os.path.join(cfg, "autostart", "poiema-easy-bar.desktop")
+            weather_auto = os.path.join(cfg, "autostart", "poiema-weather-pill.desktop")
+
+            for preset, expect_easy, expect_weather in (
+                ("easy-read", True, False),
+                ("breeze", False, True),
+                ("horizon", False, False),
+                ("ember", False, False),
+            ):
+                res = subprocess.run(
+                    [str(apply_bin), preset], env=env, capture_output=True, text=True
+                )
+                self.assertEqual(res.returncode, 0, f"{preset} failed: {res.stderr}")
+                self.assertEqual(os.path.isfile(easy_auto), expect_easy, preset)
+                self.assertEqual(os.path.isfile(weather_auto), expect_weather, preset)
+
 
 if __name__ == "__main__":
     unittest.main()

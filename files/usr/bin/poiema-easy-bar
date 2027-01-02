@@ -213,6 +213,29 @@ button.town-action {
     font-weight: 600;
     padding: 6px 12px;
 }
+window.poiema-weather-pill {
+    background-color: transparent;
+    border-top: none;
+}
+box.weather-pill-shell {
+    background-color: @poiema_btn_bg;
+    color: @poiema_fg;
+    border: 1px solid @poiema_btn_border;
+    border-radius: 10px;
+    padding: 2px 8px;
+}
+box.weather-pill-shell button.info-btn {
+    padding: 2px 6px;
+    border-radius: 8px;
+}
+box.weather-pill-shell label.weather-temp {
+    font-size: 15px;
+    font-weight: 800;
+}
+box.weather-pill-shell label.weather-cond {
+    font-size: 12px;
+    font-weight: 600;
+}
 """
 
 
@@ -401,8 +424,10 @@ def resolve_desktop_app_info(app_id, loader=None):
 
 
 class EasyReadBar(Gtk.Application):
-    def __init__(self):
-        super().__init__(application_id="org.poiema.EasyReadBar")
+    def __init__(self, weather_only=False):
+        app_id = "org.poiema.WeatherPill" if weather_only else "org.poiema.EasyReadBar"
+        super().__init__(application_id=app_id)
+        self.weather_only = weather_only
         self.monitor = None
         self.contrast_monitor = None
         self.contrast_provider = None
@@ -434,6 +459,36 @@ class EasyReadBar(Gtk.Application):
         win.set_decorated(False)
         win.add_css_class("poiema-easy-bar")
         self.win = win
+
+        if self.weather_only:
+            win.add_css_class("poiema-weather-pill")
+            Gtk4LayerShell.init_for_window(win)
+            Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+            Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+            Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
+            Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.LEFT, 54)
+            Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 4)
+            Gtk4LayerShell.set_exclusive_zone(win, 0)
+
+            shell = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            shell.add_css_class("weather-pill-shell")
+            shell.append(self._build_weather_menu(compact=True))
+
+            for step_name, fn in (
+                ("reload_contrast", self._reload_contrast),
+                ("watch_contrast", self._watch_contrast),
+                ("refresh_weather", self._refresh_weather),
+            ):
+                try:
+                    fn()
+                except Exception:
+                    print(f"poiema-easy-bar: {step_name} failed", file=sys.stderr)
+                    traceback.print_exc()
+
+            GLib.timeout_add_seconds(1800, self._refresh_weather)
+            win.set_child(shell)
+            win.present()
+            return
 
         monitors = display.get_monitors()
         if monitors.get_n_items() > 0:
@@ -602,17 +657,27 @@ class EasyReadBar(Gtk.Application):
         menu_btn.add_css_class("power-btn")
         return menu_btn
 
-    def _build_weather_menu(self):
-        weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        weather_box.set_valign(Gtk.Align.CENTER)
-        self.temp_lbl = Gtk.Label(label="--°F")
-        self.temp_lbl.add_css_class("weather-temp")
-        self.temp_lbl.set_halign(Gtk.Align.END)
-        self.cond_lbl = Gtk.Label(label="Weather")
-        self.cond_lbl.add_css_class("weather-cond")
-        self.cond_lbl.set_halign(Gtk.Align.END)
-        weather_box.append(self.temp_lbl)
-        weather_box.append(self.cond_lbl)
+    def _build_weather_menu(self, compact=False):
+        if compact:
+            weather_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            weather_box.set_valign(Gtk.Align.CENTER)
+            self.temp_lbl = Gtk.Label(label="--°F")
+            self.temp_lbl.add_css_class("weather-temp")
+            self.cond_lbl = Gtk.Label(label="Weather")
+            self.cond_lbl.add_css_class("weather-cond")
+            weather_box.append(self.temp_lbl)
+            weather_box.append(self.cond_lbl)
+        else:
+            weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            weather_box.set_valign(Gtk.Align.CENTER)
+            self.temp_lbl = Gtk.Label(label="--°F")
+            self.temp_lbl.add_css_class("weather-temp")
+            self.temp_lbl.set_halign(Gtk.Align.END)
+            self.cond_lbl = Gtk.Label(label="Weather")
+            self.cond_lbl.add_css_class("weather-cond")
+            self.cond_lbl.set_halign(Gtk.Align.END)
+            weather_box.append(self.temp_lbl)
+            weather_box.append(self.cond_lbl)
 
         pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         pop_box.set_margin_top(12)
@@ -943,4 +1008,5 @@ class EasyReadBar(Gtk.Application):
 
 
 if __name__ == "__main__":
-    EasyReadBar().run()
+    weather_only = "--weather-only" in sys.argv[1:]
+    EasyReadBar(weather_only=weather_only).run([])
