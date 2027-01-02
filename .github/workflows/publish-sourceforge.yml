@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Existing GitHub Release tag to reassemble and publish to SourceForge (e.g., alpha-8)"
+        description: "Existing GitHub Release tag to reassemble and publish to SourceForge (e.g., alpha-9)"
         required: true
-        default: "alpha-8"
+        default: "alpha-9"
         type: string
       set_default:
         description: "Set uploaded ISO as the default SourceForge download (requires optional SF_API_KEY secret)"
