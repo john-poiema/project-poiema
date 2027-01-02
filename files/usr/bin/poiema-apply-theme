@@ -8,6 +8,7 @@ COSMIC_CFG="$CONFIG_HOME/cosmic"
 AUTOSTART_DIR="$CONFIG_HOME/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/poiema-easy-bar.desktop"
 WEATHER_AUTOSTART_FILE="$AUTOSTART_DIR/poiema-weather-pill.desktop"
+CALENDAR_AUTOSTART_FILE="$AUTOSTART_DIR/poiema-calendar-pill.desktop"
 BACKUP_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/poiema/layout-backups"
 MAX_BACKUPS=5
 
@@ -84,13 +85,28 @@ elif command -v poiema-contrast >/dev/null 2>&1; then
     poiema-contrast --force --preset "$PRESET" || true
 fi
 
-# 4. Reload COSMIC panel & background daemon and manage Easy Read bar / Breeze weather pill
+# 4. Reload COSMIC panel & background daemon and manage Easy Read bar / companion pills
 pkill -x cosmic-panel 2>/dev/null || true
 pkill -x cosmic-bg 2>/dev/null || true
 pkill -f '/usr/bin/poiema-easy-bar' 2>/dev/null || true
 
+write_calendar_pill() {
+    local pos="$1"
+    mkdir -p "$AUTOSTART_DIR"
+    cat <<DESKTOP > "$CALENDAR_AUTOSTART_FILE"
+[Desktop Entry]
+Type=Application
+Name=Poiema Calendar Events Pill
+Exec=/usr/bin/poiema-easy-bar --calendar-only --position=${pos}
+X-GNOME-Autostart-enabled=true
+DESKTOP
+    if [[ -x /usr/bin/poiema-easy-bar ]]; then
+        nohup /usr/bin/poiema-easy-bar --calendar-only --position="${pos}" >/dev/null 2>&1 &
+    fi
+}
+
 if [[ "$PRESET" == "easy-read" ]]; then
-    rm -f "$WEATHER_AUTOSTART_FILE"
+    rm -f "$WEATHER_AUTOSTART_FILE" "$CALENDAR_AUTOSTART_FILE"
     mkdir -p "$AUTOSTART_DIR"
     cat <<'DESKTOP' > "$AUTOSTART_FILE"
 [Desktop Entry]
@@ -115,8 +131,10 @@ DESKTOP
     if [[ -x /usr/bin/poiema-easy-bar ]]; then
         nohup /usr/bin/poiema-easy-bar --weather-only >/dev/null 2>&1 &
     fi
+    write_calendar_pill "bottom-right"
 else
     rm -f "$AUTOSTART_FILE" "$WEATHER_AUTOSTART_FILE"
+    write_calendar_pill "top-center"
 fi
 
 # 5. Notify calmly

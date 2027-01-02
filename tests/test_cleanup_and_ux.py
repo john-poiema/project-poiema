@@ -562,6 +562,126 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
                 self.assertEqual(os.path.isfile(easy_auto), expect_easy, preset)
                 self.assertEqual(os.path.isfile(weather_auto), expect_weather, preset)
 
+    def test_calendar_event_helpers_and_all_layout_continuity(self):
+        src_path = REPO_ROOT / "files/usr/bin/poiema-easy-bar"
+        src = src_path.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(src_path))
+        wanted = {
+            "sanitize_event_title",
+            "format_today_badge",
+            "_unfold_ics_lines",
+            "_parse_ics_dtstart",
+            "parse_ics_events",
+            "_load_local_ics_events_for_month",
+            "load_calendar_events_for_month",
+        }
+        selected = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in wanted
+        ]
+        mod = ast.Module(body=selected, type_ignores=[])
+        import datetime as _dt
+        ns = {
+            "os": os,
+            "datetime": _dt,
+            "MAX_ICS_BYTES": 2 * 1024 * 1024,
+            "MAX_ICS_FILES": 25,
+            "_load_eds_events_for_month": lambda _y, _m: (_ for _ in ()).throw(RuntimeError("no eds")),
+        }
+        exec(compile(mod, str(src_path), "exec"), ns)
+
+        # Sanitization & badge formatting
+        self.assertEqual(ns["sanitize_event_title"]("Dentist\\, Dr. Lee\x00\nCheckup"), "Dentist, Dr. Lee Checkup")
+        self.assertEqual(ns["sanitize_event_title"]("   "), "Untitled event")
+        long_title = ns["sanitize_event_title"]("A" * 120, max_len=20)
+        self.assertEqual(len(long_title), 20)
+        self.assertTrue(long_title.endswith("…"))
+        self.assertEqual(ns["format_today_badge"](0), "")
+        self.assertEqual(ns["format_today_badge"](-2), "")
+        self.assertEqual(ns["format_today_badge"]("2"), "")
+        self.assertEqual(ns["format_today_badge"](1), "• 1 today")
+        self.assertEqual(ns["format_today_badge"](3), "• 3 today")
+
+        # ICS parsing (folded line, all-day, timed, other month ignored, symlink skipped)
+        ics = (
+            "BEGIN:VCALENDAR\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART;VALUE=DATE:20270105\r\n"
+            "SUMMARY:Family Dinner\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:20270105T143000\r\n"
+            "SUMMARY:Doctor \r\n"
+            " Visit\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:20270210T090000\r\n"
+            "SUMMARY:Next Month\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:NOTADATE\r\n"
+            "SUMMARY:Bad Entry\r\n"
+            "END:VEVENT\r\n"
+            "END:VCALENDAR\r\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cal_dir = os.path.join(tmp, "system")
+            os.makedirs(cal_dir)
+            with open(os.path.join(cal_dir, "calendar.ics"), "w", encoding="utf-8") as fh:
+                fh.write(ics)
+            # Symlink must be ignored
+            outside = os.path.join(tmp, "secret.ics")
+            with open(outside, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270105\n"
+                    "SUMMARY:Symlink Secret\nEND:VEVENT\nEND:VCALENDAR\n"
+                )
+            os.symlink(outside, os.path.join(cal_dir, "linked.ics"))
+
+            by_day = ns["load_calendar_events_for_month"](2027, 1, ics_root=cal_dir)
+            self.assertEqual(list(by_day.keys()), [5])
+            self.assertEqual([e["title"] for e in by_day[5]], ["Family Dinner", "Doctor Visit"])
+            self.assertEqual([e["time_str"] for e in by_day[5]], ["All day", "2:30 PM"])
+
+        # Security: GTK labels must disable Pango markup interpretation
+        self.assertIn("set_use_markup(False)", src)
+
+        # All-layout continuity via poiema-apply-theme
+        apply_bin = REPO_ROOT / "files/usr/bin/poiema-apply-theme"
+        themes_dir = REPO_ROOT / "files/usr/share/poiema/themes"
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config")
+            data = os.path.join(tmp, "data")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": tmp,
+                    "XDG_CONFIG_HOME": cfg,
+                    "XDG_DATA_HOME": data,
+                    "POIEMA_THEMES_DIR": str(themes_dir),
+                    "POIEMA_CONTRAST_BIN": "/bin/false",
+                }
+            )
+            cal_auto = os.path.join(cfg, "autostart", "poiema-calendar-pill.desktop")
+            for preset, expected_pos in (
+                ("easy-read", None),
+                ("breeze", "bottom-right"),
+                ("horizon", "top-center"),
+                ("ember", "top-center"),
+            ):
+                res = subprocess.run(
+                    [str(apply_bin), preset], env=env, capture_output=True, text=True
+                )
+                self.assertEqual(res.returncode, 0, f"{preset} failed: {res.stderr}")
+                if expected_pos is None:
+                    self.assertFalse(os.path.isfile(cal_auto), preset)
+                else:
+                    self.assertTrue(os.path.isfile(cal_auto), preset)
+                    with open(cal_auto, encoding="utf-8") as fh:
+                        content = fh.read()
+                    self.assertIn(f"--calendar-only --position={expected_pos}", content)
+
 
 if __name__ == "__main__":
     unittest.main()
