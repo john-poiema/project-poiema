@@ -410,6 +410,103 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         self.assertIn("bootc status --json", notifier_text)
         self.assertIn("rpm-ostree status --json", notifier_text)
 
+    def test_easy_bar_windows_button_and_fallbacks(self):
+        py_compile.compile(str(EASY_BAR), doraise=True)
+        source = EASY_BAR.read_text(encoding="utf-8")
+
+        # Button sits on the far right (after Clock) and updates contrast icon.
+        clock_pos = source.index("right.append(self._build_clock_menu())")
+        win_pos = source.index("right.append(windows_btn)")
+        self.assertGreater(win_pos, clock_pos)
+        self.assertIn('"Windows"', source)
+        self.assertIn("set_symbolic_image(self.windows_icon, \"focus-windows-symbolic\", variant)", source)
+
+        # Load open_windows_overview without GTK and exercise D-Bus + fallbacks.
+        tree = ast.parse(source, filename=str(EASY_BAR))
+        func_node = next(
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "open_windows_overview"
+        )
+        calls = []
+
+        class _FakeError(Exception):
+            pass
+
+        class _FakeGLib:
+            Error = _FakeError
+
+        class _FakeBusType:
+            SESSION = "session"
+
+        class _FakeDBusCallFlags:
+            NONE = 0
+
+        class _FakeBus:
+            def __init__(self, should_fail=False):
+                self.should_fail = should_fail
+
+            def call_sync(self, bus_name, obj_path, iface, method, *_rest):
+                calls.append(("dbus", bus_name, obj_path, iface, method))
+                if self.should_fail:
+                    raise _FakeError("not running")
+
+        class _FakeGio:
+            BusType = _FakeBusType
+            DBusCallFlags = _FakeDBusCallFlags
+
+            def __init__(self, should_fail=False):
+                self._bus = _FakeBus(should_fail=should_fail)
+
+            def bus_get_sync(self, *_args):
+                return self._bus
+
+        launched = []
+
+        class _FakeShutil:
+            def __init__(self, available):
+                self._available = set(available)
+
+            def which(self, name):
+                return f"/usr/bin/{name}" if name in self._available else None
+
+        import io
+        import types
+
+        mod_ast = ast.Module(body=[func_node], type_ignores=[])
+        ns = {
+            "Gio": _FakeGio(should_fail=False),
+            "GLib": _FakeGLib,
+            "shutil": _FakeShutil([]),
+            "launch_cmd": lambda cmd: launched.append(cmd),
+            "sys": types.SimpleNamespace(stderr=io.StringIO()),
+        }
+        exec(compile(mod_ast, str(EASY_BAR), "exec"), ns)
+
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(
+            calls,
+            [("dbus", "com.system76.CosmicWorkspaces", "/com/system76/CosmicWorkspaces",
+              "com.system76.CosmicWorkspaces", "Show")],
+        )
+        self.assertEqual(launched, [])
+
+        # Falls back to cosmic-workspaces when D-Bus fails.
+        ns["Gio"] = _FakeGio(should_fail=True)
+        ns["shutil"] = _FakeShutil(["cosmic-workspaces", "cosmic-launcher"])
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(launched, [["cosmic-workspaces"]])
+
+        # Falls back to cosmic-launcher alt-tab when cosmic-workspaces binary is absent.
+        launched.clear()
+        ns["shutil"] = _FakeShutil(["cosmic-launcher"])
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(launched, [["cosmic-launcher", "alt-tab"]])
+
+        # Returns False gracefully when nothing is available.
+        launched.clear()
+        ns["shutil"] = _FakeShutil([])
+        self.assertFalse(ns["open_windows_overview"]())
+        self.assertEqual(launched, [])
+
 
 if __name__ == "__main__":
     unittest.main()

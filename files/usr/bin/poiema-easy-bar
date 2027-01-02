@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -310,6 +311,41 @@ def launch_cmd(cmd):
     subprocess.Popen(cmd, start_new_session=True)
 
 
+def open_windows_overview():
+    """Open COSMIC's live open-windows overview via D-Bus, with CLI fallbacks."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync(
+            "com.system76.CosmicWorkspaces",
+            "/com/system76/CosmicWorkspaces",
+            "com.system76.CosmicWorkspaces",
+            "Show",
+            None,
+            None,
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        return True
+    except GLib.Error as exc:
+        print(
+            f"poiema-easy-bar: CosmicWorkspaces D-Bus Show failed: {exc}",
+            file=sys.stderr,
+        )
+
+    for fallback in (["cosmic-workspaces"], ["cosmic-launcher", "alt-tab"]):
+        if shutil.which(fallback[0]):
+            try:
+                launch_cmd(fallback)
+                return True
+            except OSError as exc:
+                print(
+                    f"poiema-easy-bar: failed to launch {fallback}: {exc}",
+                    file=sys.stderr,
+                )
+    return False
+
+
 def make_button(icon_widget, text, callback, extra_class=None):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     box.set_halign(Gtk.Align.CENTER)
@@ -372,6 +408,7 @@ class EasyReadBar(Gtk.Application):
         self.contrast_provider = None
         self.win = None
         self.power_icon = None
+        self.windows_icon = None
         self.fav_box = None
         self.forecast_list = None
         self.forecast_title = None
@@ -434,7 +471,7 @@ class EasyReadBar(Gtk.Application):
         left.append(self.fav_box)
         root.set_start_widget(left)
 
-        # Right side: Clickable Weather (5-day forecast) + Divider + Clickable Clock (Calendar)
+        # Right side: Weather | Clock | Open Windows overview
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         right.set_valign(Gtk.Align.CENTER)
 
@@ -445,6 +482,20 @@ class EasyReadBar(Gtk.Application):
         right.append(divider)
 
         right.append(self._build_clock_menu())
+
+        win_divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        win_divider.add_css_class("right-divider")
+        right.append(win_divider)
+
+        self.windows_icon = Gtk.Image.new_from_icon_name("focus-windows-symbolic")
+        windows_btn = make_button(
+            self.windows_icon,
+            "Windows",
+            open_windows_overview,
+        )
+        windows_btn.set_tooltip_text("See and switch between open windows")
+        right.append(windows_btn)
+
         root.set_end_widget(right)
 
         for step_name, fn in (
@@ -499,6 +550,8 @@ class EasyReadBar(Gtk.Application):
 
         if self.power_icon is not None:
             set_symbolic_image(self.power_icon, "system-shutdown-symbolic", variant)
+        if self.windows_icon is not None:
+            set_symbolic_image(self.windows_icon, "focus-windows-symbolic", variant)
         return False
 
     def _watch_contrast(self):
