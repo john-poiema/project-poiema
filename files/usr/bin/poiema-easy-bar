@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -212,6 +213,74 @@ button.town-action {
     font-weight: 600;
     padding: 6px 12px;
 }
+window.poiema-weather-pill {
+    background-color: transparent;
+    border-top: none;
+}
+box.weather-pill-shell {
+    background-color: @poiema_btn_bg;
+    color: @poiema_fg;
+    border: 1px solid @poiema_btn_border;
+    border-radius: 10px;
+    padding: 2px 8px;
+}
+box.weather-pill-shell button.info-btn {
+    padding: 2px 6px;
+    border-radius: 8px;
+}
+box.weather-pill-shell label.weather-temp {
+    font-size: 15px;
+    font-weight: 800;
+}
+box.weather-pill-shell label.weather-cond {
+    font-size: 12px;
+    font-weight: 600;
+}
+label.cal-badge {
+    font-size: 12px;
+    font-weight: 700;
+    color: @poiema_fg;
+    background-color: alpha(@poiema_accent, 0.28);
+    border: 1px solid alpha(@poiema_accent, 0.72);
+    border-radius: 999px;
+    padding: 1px 8px;
+    margin-left: 6px;
+}
+box.cal-pill-shell {
+    background-color: @poiema_btn_bg;
+    color: @poiema_fg;
+    border: 1px solid @poiema_btn_border;
+    border-radius: 999px;
+    padding: 1px 6px;
+}
+box.cal-pill-shell button.info-btn {
+    padding: 1px 6px;
+    border-radius: 999px;
+}
+label.cal-pill-text {
+    font-size: 12px;
+    font-weight: 700;
+    color: @poiema_fg;
+}
+label.cal-summary-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: @poiema_fg;
+}
+label.cal-event-time {
+    font-size: 13px;
+    font-weight: 700;
+    color: @poiema_fg_muted;
+    min-width: 72px;
+}
+label.cal-event-title {
+    font-size: 13px;
+    color: @poiema_fg;
+}
+label.cal-empty {
+    font-size: 13px;
+    color: @poiema_fg_muted;
+}
 """
 
 
@@ -237,6 +306,216 @@ def load_weather_config(path=WEATHER_CONFIG_PATH):
     except (OSError, ValueError, TypeError):
         pass
     return {"mode": "auto"}
+
+
+MAX_ICS_BYTES = 2 * 1024 * 1024
+MAX_ICS_FILES = 25
+MAX_EVENTS_PER_DAY_SHOWN = 5
+
+
+def sanitize_event_title(raw, max_len=80):
+    """Return a clean single-line plain-text event summary (no control chars)."""
+    text = str(raw or "")
+    text = text.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ")
+    text = "".join(ch if ch.isprintable() else " " for ch in text)
+    text = " ".join(text.split())
+    if not text:
+        return "Untitled event"
+    if len(text) > max_len:
+        return text[: max_len - 1].rstrip() + "…"
+    return text
+
+
+def format_today_badge(count):
+    """Return a glanceable label for today's event count, or empty string if none."""
+    if not isinstance(count, int) or count <= 0:
+        return ""
+    return "• 1 today" if count == 1 else f"• {count} today"
+
+
+def _unfold_ics_lines(text):
+    """Unfold RFC 5545 folded lines (lines beginning with space or tab)."""
+    lines = []
+    for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw_line.startswith((" ", "\t")) and lines:
+            lines[-1] += raw_line[1:]
+        else:
+            lines.append(raw_line)
+    return lines
+
+
+def _parse_ics_dtstart(value):
+    """Parse an ICS DTSTART value into (datetime.date, all_day, sort_hour, sort_min, time_str)."""
+    val = value.strip()
+    if len(val) == 8 and val.isdigit():
+        d = datetime.date(int(val[0:4]), int(val[4:6]), int(val[6:8]))
+        return d, True, -1, -1, "All day"
+    if len(val) >= 15 and val[8] == "T":
+        date_part, time_part = val[:8], val[9:15]
+        if not (date_part.isdigit() and time_part.isdigit()):
+            return None
+        dt = datetime.datetime(
+            int(date_part[0:4]),
+            int(date_part[4:6]),
+            int(date_part[6:8]),
+            int(time_part[0:2]),
+            int(time_part[2:4]),
+            int(time_part[4:6]),
+        )
+        if val.endswith("Z"):
+            dt = dt.replace(tzinfo=datetime.timezone.utc).astimezone()
+        hour_12 = dt.hour % 12 or 12
+        ampm = "AM" if dt.hour < 12 else "PM"
+        return dt.date(), False, dt.hour, dt.minute, f"{hour_12}:{dt.minute:02d} {ampm}"
+    return None
+
+
+def parse_ics_events(text, year, month):
+    """Parse read-only VEVENT summaries belonging to (year, month) from ICS text."""
+    events = []
+    in_event = False
+    cur_summary = ""
+    cur_dtstart = None
+
+    for line in _unfold_ics_lines(text):
+        upper = line.upper()
+        if upper == "BEGIN:VEVENT":
+            in_event = True
+            cur_summary = ""
+            cur_dtstart = None
+        elif upper == "END:VEVENT" and in_event:
+            if cur_dtstart is not None:
+                parsed = _parse_ics_dtstart(cur_dtstart)
+                if parsed is not None:
+                    ev_date, all_day, hour, minute, time_str = parsed
+                    if ev_date.year == year and ev_date.month == month:
+                        events.append(
+                            {
+                                "day": ev_date.day,
+                                "all_day": all_day,
+                                "sort_key": (0 if all_day else 1, hour, minute),
+                                "time_str": time_str,
+                                "title": sanitize_event_title(cur_summary),
+                            }
+                        )
+            in_event = False
+        elif in_event and ":" in line:
+            key, val = line.split(":", 1)
+            prop = key.split(";", 1)[0].upper()
+            if prop == "SUMMARY":
+                cur_summary = val
+            elif prop == "DTSTART":
+                cur_dtstart = val
+    return events
+
+
+def _load_eds_events_for_month(year, month):
+    """Query enabled Evolution Data Server calendars for (year, month) if GI bindings exist."""
+    gi.require_version("EDataServer", "1.2")
+    gi.require_version("ECal", "2.0")
+    from gi.repository import EDataServer, ECal
+
+    registry = EDataServer.SourceRegistry.new_sync(None)
+    sources = registry.list_sources(EDataServer.SOURCE_EXTENSION_CALENDAR)
+    month_start = datetime.datetime(year, month, 1)
+    if month == 12:
+        month_end = datetime.datetime(year + 1, 1, 1)
+    else:
+        month_end = datetime.datetime(year, month + 1, 1)
+    start_ts = int(month_start.timestamp())
+    end_ts = int(month_end.timestamp())
+
+    collected = []
+    for source in sources:
+        if not source.get_enabled():
+            continue
+        try:
+            client = ECal.Client.connect_sync(source, ECal.ClientSourceType.EVENTS, 3, None)
+            if client is None:
+                continue
+
+            def _on_instance(comp, instance_start, _instance_end, _data):
+                try:
+                    ev_dt = datetime.datetime.fromtimestamp(int(instance_start))
+                    if ev_dt.year != year or ev_dt.month != month:
+                        return True
+                    ical = comp.get_icalcomponent()
+                    raw_summary = ical.get_summary() if ical is not None else ""
+                    dtstart = ical.get_dtstart() if ical is not None else None
+                    all_day = bool(dtstart is not None and dtstart.is_date())
+                    if all_day:
+                        time_str = "All day"
+                        sort_key = (0, -1, -1)
+                    else:
+                        hour_12 = ev_dt.hour % 12 or 12
+                        ampm = "AM" if ev_dt.hour < 12 else "PM"
+                        time_str = f"{hour_12}:{ev_dt.minute:02d} {ampm}"
+                        sort_key = (1, ev_dt.hour, ev_dt.minute)
+                    collected.append(
+                        {
+                            "day": ev_dt.day,
+                            "all_day": all_day,
+                            "sort_key": sort_key,
+                            "time_str": time_str,
+                            "title": sanitize_event_title(raw_summary),
+                        }
+                    )
+                except Exception:
+                    pass
+                return True
+
+            client.generate_instances_sync(start_ts, end_ts, None, _on_instance, None)
+        except Exception:
+            continue
+    return collected
+
+
+def _load_local_ics_events_for_month(year, month, root=None):
+    """Read-only bounded fallback reading user-owned .ics files under Evolution's calendar dir."""
+    if root is None:
+        data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        root = os.path.join(data_home, "evolution", "calendar")
+    if not os.path.isdir(root):
+        return []
+
+    collected = []
+    seen = 0
+    for dirpath, _dirnames, filenames in os.walk(root):
+        for fname in sorted(filenames):
+            if not fname.endswith(".ics"):
+                continue
+            seen += 1
+            if seen > MAX_ICS_FILES:
+                return collected
+            fpath = os.path.join(dirpath, fname)
+            try:
+                if os.path.islink(fpath) or os.path.getsize(fpath) > MAX_ICS_BYTES:
+                    continue
+                with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                    collected.extend(parse_ics_events(fh.read(), year, month))
+            except OSError:
+                continue
+    return collected
+
+
+def load_calendar_events_for_month(year, month, ics_root=None):
+    """Return {day: [sorted event dicts]} for (year, month) without raising."""
+    raw_events = []
+    if ics_root is None:
+        try:
+            raw_events = _load_eds_events_for_month(year, month)
+        except Exception:
+            raw_events = _load_local_ics_events_for_month(year, month)
+    else:
+        raw_events = _load_local_ics_events_for_month(year, month, root=ics_root)
+
+    by_day = {}
+    for ev in raw_events:
+        day = ev["day"]
+        by_day.setdefault(day, []).append(ev)
+    for day in by_day:
+        by_day[day].sort(key=lambda item: (item["sort_key"], item["title"].lower()))
+    return by_day
 
 
 def save_weather_config(cfg, path=WEATHER_CONFIG_PATH):
@@ -310,6 +589,41 @@ def launch_cmd(cmd):
     subprocess.Popen(cmd, start_new_session=True)
 
 
+def open_windows_overview():
+    """Open COSMIC's live open-windows overview via D-Bus, with CLI fallbacks."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        bus.call_sync(
+            "com.system76.CosmicWorkspaces",
+            "/com/system76/CosmicWorkspaces",
+            "com.system76.CosmicWorkspaces",
+            "Show",
+            None,
+            None,
+            Gio.DBusCallFlags.NONE,
+            1000,
+            None,
+        )
+        return True
+    except GLib.Error as exc:
+        print(
+            f"poiema-easy-bar: CosmicWorkspaces D-Bus Show failed: {exc}",
+            file=sys.stderr,
+        )
+
+    for fallback in (["cosmic-workspaces"], ["cosmic-launcher", "alt-tab"]):
+        if shutil.which(fallback[0]):
+            try:
+                launch_cmd(fallback)
+                return True
+            except OSError as exc:
+                print(
+                    f"poiema-easy-bar: failed to launch {fallback}: {exc}",
+                    file=sys.stderr,
+                )
+    return False
+
+
 def make_button(icon_widget, text, callback, extra_class=None):
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     box.set_halign(Gtk.Align.CENTER)
@@ -365,16 +679,32 @@ def resolve_desktop_app_info(app_id, loader=None):
 
 
 class EasyReadBar(Gtk.Application):
-    def __init__(self):
-        super().__init__(application_id="org.poiema.EasyReadBar")
+    def __init__(self, weather_only=False, calendar_only=False, pill_position="top-center"):
+        if calendar_only:
+            app_id = "org.poiema.CalendarPill"
+        elif weather_only:
+            app_id = "org.poiema.WeatherPill"
+        else:
+            app_id = "org.poiema.EasyReadBar"
+        super().__init__(application_id=app_id)
+        self.weather_only = weather_only
+        self.calendar_only = calendar_only
+        self.pill_position = pill_position if pill_position in ("top-center", "bottom-right") else "top-center"
         self.monitor = None
         self.contrast_monitor = None
         self.contrast_provider = None
         self.win = None
         self.power_icon = None
+        self.windows_icon = None
         self.fav_box = None
         self.forecast_list = None
         self.forecast_title = None
+        self.cal_widget = None
+        self.cal_badge_lbl = None
+        self.cal_summary_title = None
+        self.cal_events_box = None
+        self._cal_events_cache = {}
+        self._cal_today_count = 0
 
     def do_activate(self):
         display = Gdk.Display.get_default()
@@ -397,6 +727,71 @@ class EasyReadBar(Gtk.Application):
         win.set_decorated(False)
         win.add_css_class("poiema-easy-bar")
         self.win = win
+
+        if self.weather_only:
+            win.add_css_class("poiema-weather-pill")
+            Gtk4LayerShell.init_for_window(win)
+            Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+            Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+            Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
+            Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.LEFT, 54)
+            Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 4)
+            Gtk4LayerShell.set_exclusive_zone(win, 0)
+
+            shell = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            shell.add_css_class("weather-pill-shell")
+            shell.append(self._build_weather_menu(compact=True))
+
+            for step_name, fn in (
+                ("reload_contrast", self._reload_contrast),
+                ("watch_contrast", self._watch_contrast),
+                ("refresh_weather", self._refresh_weather),
+            ):
+                try:
+                    fn()
+                except Exception:
+                    print(f"poiema-easy-bar: {step_name} failed", file=sys.stderr)
+                    traceback.print_exc()
+
+            GLib.timeout_add_seconds(1800, self._refresh_weather)
+            win.set_child(shell)
+            win.present()
+            return
+
+        if self.calendar_only:
+            win.add_css_class("poiema-weather-pill")
+            Gtk4LayerShell.init_for_window(win)
+            Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+            if self.pill_position == "bottom-right":
+                Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+                Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
+                Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.RIGHT, 240)
+                Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 4)
+            else:
+                Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.TOP, True)
+                Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.LEFT, 210)
+                Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.TOP, 2)
+            Gtk4LayerShell.set_exclusive_zone(win, 0)
+
+            shell = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            shell.add_css_class("cal-pill-shell")
+            shell.append(self._build_clock_menu(compact=True))
+
+            for step_name, fn in (
+                ("reload_contrast", self._reload_contrast),
+                ("watch_contrast", self._watch_contrast),
+                ("refresh_calendar_events", self._refresh_calendar_events),
+            ):
+                try:
+                    fn()
+                except Exception:
+                    print(f"poiema-easy-bar: {step_name} failed", file=sys.stderr)
+                    traceback.print_exc()
+
+            GLib.timeout_add_seconds(300, self._refresh_calendar_events)
+            win.set_child(shell)
+            win.present()
+            return
 
         monitors = display.get_monitors()
         if monitors.get_n_items() > 0:
@@ -434,7 +829,7 @@ class EasyReadBar(Gtk.Application):
         left.append(self.fav_box)
         root.set_start_widget(left)
 
-        # Right side: Clickable Weather (5-day forecast) + Divider + Clickable Clock (Calendar)
+        # Right side: Weather | Clock | Open Windows overview
         right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         right.set_valign(Gtk.Align.CENTER)
 
@@ -445,6 +840,20 @@ class EasyReadBar(Gtk.Application):
         right.append(divider)
 
         right.append(self._build_clock_menu())
+
+        win_divider = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+        win_divider.add_css_class("right-divider")
+        right.append(win_divider)
+
+        self.windows_icon = Gtk.Image.new_from_icon_name("poiema-windows")
+        windows_btn = make_button(
+            self.windows_icon,
+            "Windows",
+            open_windows_overview,
+        )
+        windows_btn.set_tooltip_text("See and switch between open windows")
+        right.append(windows_btn)
+
         root.set_end_widget(right)
 
         for step_name, fn in (
@@ -454,6 +863,7 @@ class EasyReadBar(Gtk.Application):
             ("watch_favorites", self._watch_favorites),
             ("update_clock", self._update_clock),
             ("refresh_weather", self._refresh_weather),
+            ("refresh_calendar_events", self._refresh_calendar_events),
         ):
             try:
                 fn()
@@ -466,6 +876,7 @@ class EasyReadBar(Gtk.Application):
 
         GLib.timeout_add_seconds(1, self._update_clock)
         GLib.timeout_add_seconds(1800, self._refresh_weather)
+        GLib.timeout_add_seconds(300, self._refresh_calendar_events)
 
         win.set_child(root)
         win.present()
@@ -497,8 +908,6 @@ class EasyReadBar(Gtk.Application):
             if scrim:
                 self.win.add_css_class("contrast-scrim")
 
-        if self.power_icon is not None:
-            set_symbolic_image(self.power_icon, "system-shutdown-symbolic", variant)
         return False
 
     def _watch_contrast(self):
@@ -518,7 +927,7 @@ class EasyReadBar(Gtk.Application):
 
     def _build_power_menu(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        icon = Gtk.Image.new_from_icon_name("system-shutdown-symbolic")
+        icon = Gtk.Image.new_from_icon_name("poiema-power")
         icon.set_pixel_size(46)
         self.power_icon = icon
         lbl = Gtk.Label(label="Power")
@@ -553,17 +962,27 @@ class EasyReadBar(Gtk.Application):
         menu_btn.add_css_class("power-btn")
         return menu_btn
 
-    def _build_weather_menu(self):
-        weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        weather_box.set_valign(Gtk.Align.CENTER)
-        self.temp_lbl = Gtk.Label(label="--°F")
-        self.temp_lbl.add_css_class("weather-temp")
-        self.temp_lbl.set_halign(Gtk.Align.END)
-        self.cond_lbl = Gtk.Label(label="Weather")
-        self.cond_lbl.add_css_class("weather-cond")
-        self.cond_lbl.set_halign(Gtk.Align.END)
-        weather_box.append(self.temp_lbl)
-        weather_box.append(self.cond_lbl)
+    def _build_weather_menu(self, compact=False):
+        if compact:
+            weather_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            weather_box.set_valign(Gtk.Align.CENTER)
+            self.temp_lbl = Gtk.Label(label="--°F")
+            self.temp_lbl.add_css_class("weather-temp")
+            self.cond_lbl = Gtk.Label(label="Weather")
+            self.cond_lbl.add_css_class("weather-cond")
+            weather_box.append(self.temp_lbl)
+            weather_box.append(self.cond_lbl)
+        else:
+            weather_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            weather_box.set_valign(Gtk.Align.CENTER)
+            self.temp_lbl = Gtk.Label(label="--°F")
+            self.temp_lbl.add_css_class("weather-temp")
+            self.temp_lbl.set_halign(Gtk.Align.END)
+            self.cond_lbl = Gtk.Label(label="Weather")
+            self.cond_lbl.add_css_class("weather-cond")
+            self.cond_lbl.set_halign(Gtk.Align.END)
+            weather_box.append(self.temp_lbl)
+            weather_box.append(self.cond_lbl)
 
         pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         pop_box.set_margin_top(12)
@@ -626,17 +1045,38 @@ class EasyReadBar(Gtk.Application):
         menu_btn.add_css_class("info-btn")
         return menu_btn
 
-    def _build_clock_menu(self):
-        clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        clock_box.set_valign(Gtk.Align.CENTER)
-        self.time_lbl = Gtk.Label()
-        self.time_lbl.add_css_class("clock-time")
-        self.time_lbl.set_halign(Gtk.Align.END)
-        self.date_lbl = Gtk.Label()
-        self.date_lbl.add_css_class("clock-date")
-        self.date_lbl.set_halign(Gtk.Align.END)
-        clock_box.append(self.time_lbl)
-        clock_box.append(self.date_lbl)
+    def _build_clock_menu(self, compact=False):
+        if compact:
+            clock_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+            clock_box.set_valign(Gtk.Align.CENTER)
+            cal_icon = Gtk.Image.new_from_icon_name("x-office-calendar-symbolic")
+            cal_icon.set_pixel_size(14)
+            clock_box.append(cal_icon)
+            self.cal_badge_lbl = Gtk.Label(label="")
+            self.cal_badge_lbl.add_css_class("cal-pill-text")
+            self.cal_badge_lbl.set_visible(False)
+            self.cal_badge_lbl.set_use_markup(False)
+            clock_box.append(self.cal_badge_lbl)
+        else:
+            clock_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            clock_box.set_valign(Gtk.Align.CENTER)
+            self.time_lbl = Gtk.Label()
+            self.time_lbl.add_css_class("clock-time")
+            self.time_lbl.set_halign(Gtk.Align.END)
+
+            date_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            date_row.set_halign(Gtk.Align.END)
+            self.date_lbl = Gtk.Label()
+            self.date_lbl.add_css_class("clock-date")
+            self.cal_badge_lbl = Gtk.Label(label="")
+            self.cal_badge_lbl.add_css_class("cal-badge")
+            self.cal_badge_lbl.set_visible(False)
+            self.cal_badge_lbl.set_use_markup(False)
+            date_row.append(self.date_lbl)
+            date_row.append(self.cal_badge_lbl)
+
+            clock_box.append(self.time_lbl)
+            clock_box.append(date_row)
 
         pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         pop_box.set_margin_top(12)
@@ -645,7 +1085,27 @@ class EasyReadBar(Gtk.Application):
         pop_box.set_margin_end(12)
 
         cal = Gtk.Calendar()
+        cal.connect("day-selected", lambda *_: self._render_selected_day_summary())
+        cal.connect("next-month", lambda *_: self._refresh_calendar_events(for_calendar_month=True))
+        cal.connect("prev-month", lambda *_: self._refresh_calendar_events(for_calendar_month=True))
+        cal.connect("next-year", lambda *_: self._refresh_calendar_events(for_calendar_month=True))
+        cal.connect("prev-year", lambda *_: self._refresh_calendar_events(for_calendar_month=True))
+        self.cal_widget = cal
         pop_box.append(cal)
+
+        summary_sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        pop_box.append(summary_sep)
+
+        self.cal_summary_title = Gtk.Label(label="Events", xalign=0)
+        self.cal_summary_title.add_css_class("cal-summary-title")
+        self.cal_summary_title.set_use_markup(False)
+        pop_box.append(self.cal_summary_title)
+
+        self.cal_events_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        empty_lbl = Gtk.Label(label="No events scheduled", xalign=0)
+        empty_lbl.add_css_class("cal-empty")
+        self.cal_events_box.append(empty_lbl)
+        pop_box.append(self.cal_events_box)
 
         open_cal = Gtk.Button(label="Open Full Calendar (Google / Outlook)")
         open_cal.add_css_class("cal-action")
@@ -661,12 +1121,95 @@ class EasyReadBar(Gtk.Application):
 
         popover = Gtk.Popover()
         popover.set_child(pop_box)
+        popover.connect("show", lambda *_: self._refresh_calendar_events(for_calendar_month=True))
 
         menu_btn = Gtk.MenuButton()
         menu_btn.set_child(clock_box)
         menu_btn.set_popover(popover)
         menu_btn.add_css_class("info-btn")
+        menu_btn.set_tooltip_text("See calendar events and open your full calendar")
         return menu_btn
+
+    def _calendar_selected_date(self):
+        if self.cal_widget is not None:
+            gdt = self.cal_widget.get_date()
+            return datetime.date(gdt.get_year(), gdt.get_month(), gdt.get_day_of_month())
+        return datetime.date.today()
+
+    def _refresh_calendar_events(self, for_calendar_month=False):
+        today = datetime.date.today()
+        target = self._calendar_selected_date() if for_calendar_month else today
+        year, month = target.year, target.month
+
+        def worker():
+            by_day = load_calendar_events_for_month(year, month)
+            today_count = (
+                len(by_day.get(today.day, []))
+                if (year == today.year and month == today.month)
+                else len(load_calendar_events_for_month(today.year, today.month).get(today.day, []))
+            )
+            GLib.idle_add(self._apply_calendar_events, year, month, by_day, today_count)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def _apply_calendar_events(self, year, month, by_day, today_count):
+        self._cal_events_cache[(year, month)] = by_day
+        self._cal_today_count = today_count
+
+        if self.cal_badge_lbl is not None:
+            badge = format_today_badge(today_count)
+            self.cal_badge_lbl.set_text(badge)
+            self.cal_badge_lbl.set_visible(bool(badge))
+
+        if self.cal_widget is not None:
+            sel = self._calendar_selected_date()
+            if sel.year == year and sel.month == month:
+                self.cal_widget.clear_marks()
+                for day_num in by_day:
+                    if 1 <= day_num <= 31:
+                        self.cal_widget.mark_day(day_num)
+            self._render_selected_day_summary()
+        return False
+
+    def _render_selected_day_summary(self):
+        if self.cal_events_box is None or self.cal_summary_title is None:
+            return
+        sel = self._calendar_selected_date()
+        self.cal_summary_title.set_text(sel.strftime("Events — %a, %b %-d"))
+
+        child = self.cal_events_box.get_first_child()
+        while child is not None:
+            nxt = child.get_next_sibling()
+            self.cal_events_box.remove(child)
+            child = nxt
+
+        events = self._cal_events_cache.get((sel.year, sel.month), {}).get(sel.day, [])
+        if not events:
+            empty_lbl = Gtk.Label(label="No events scheduled", xalign=0)
+            empty_lbl.add_css_class("cal-empty")
+            self.cal_events_box.append(empty_lbl)
+            return
+
+        for ev in events[:MAX_EVENTS_PER_DAY_SHOWN]:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            t_lbl = Gtk.Label(label=ev["time_str"], xalign=0)
+            t_lbl.add_css_class("cal-event-time")
+            t_lbl.set_use_markup(False)
+            title_lbl = Gtk.Label(label=ev["title"], xalign=0)
+            title_lbl.add_css_class("cal-event-title")
+            title_lbl.set_use_markup(False)
+            title_lbl.set_max_width_chars(30)
+            title_lbl.set_ellipsize(3)
+            row.append(t_lbl)
+            row.append(title_lbl)
+            self.cal_events_box.append(row)
+
+        extra = len(events) - MAX_EVENTS_PER_DAY_SHOWN
+        if extra > 0:
+            more_lbl = Gtk.Label(label=f"…and {extra} more in Calendar", xalign=0)
+            more_lbl.add_css_class("cal-empty")
+            self.cal_events_box.append(more_lbl)
 
     def _prune_retired_favorites(self, ids):
         retired = {"poiema-app-hub", "poiema-app-hub.desktop"}
@@ -894,4 +1437,17 @@ class EasyReadBar(Gtk.Application):
 
 
 if __name__ == "__main__":
-    EasyReadBar().run()
+    args = sys.argv[1:]
+    weather_only = "--weather-only" in args
+    calendar_only = "--calendar-only" in args
+    pill_position = "top-center"
+    for arg in args:
+        if arg.startswith("--position="):
+            candidate = arg.split("=", 1)[1].strip()
+            if candidate in ("top-center", "bottom-right"):
+                pill_position = candidate
+    EasyReadBar(
+        weather_only=weather_only,
+        calendar_only=calendar_only,
+        pill_position=pill_position,
+    ).run([])

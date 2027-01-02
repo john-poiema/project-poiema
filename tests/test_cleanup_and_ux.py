@@ -410,6 +410,278 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         self.assertIn("bootc status --json", notifier_text)
         self.assertIn("rpm-ostree status --json", notifier_text)
 
+    def test_easy_bar_windows_button_and_fallbacks(self):
+        py_compile.compile(str(EASY_BAR), doraise=True)
+        source = EASY_BAR.read_text(encoding="utf-8")
+
+        # Button sits on the far right (after Clock) and updates contrast icon.
+        clock_pos = source.index("right.append(self._build_clock_menu())")
+        win_pos = source.index("right.append(windows_btn)")
+        self.assertGreater(win_pos, clock_pos)
+        self.assertIn('"Windows"', source)
+        self.assertIn('Gtk.Image.new_from_icon_name("poiema-windows")', source)
+        self.assertIn('Gtk.Image.new_from_icon_name("poiema-power")', source)
+        for icon_name in ("poiema-windows", "poiema-power"):
+            for size in ("64x64", "128x128", "256x256", "512x512"):
+                icon_file = REPO_ROOT / "files" / "usr" / "share" / "icons" / "hicolor" / size / "apps" / f"{icon_name}.png"
+                self.assertTrue(icon_file.is_file(), f"Missing {icon_file}")
+
+        # Load open_windows_overview without GTK and exercise D-Bus + fallbacks.
+        tree = ast.parse(source, filename=str(EASY_BAR))
+        func_node = next(
+            n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "open_windows_overview"
+        )
+        calls = []
+
+        class _FakeError(Exception):
+            pass
+
+        class _FakeGLib:
+            Error = _FakeError
+
+        class _FakeBusType:
+            SESSION = "session"
+
+        class _FakeDBusCallFlags:
+            NONE = 0
+
+        class _FakeBus:
+            def __init__(self, should_fail=False):
+                self.should_fail = should_fail
+
+            def call_sync(self, bus_name, obj_path, iface, method, *_rest):
+                calls.append(("dbus", bus_name, obj_path, iface, method))
+                if self.should_fail:
+                    raise _FakeError("not running")
+
+        class _FakeGio:
+            BusType = _FakeBusType
+            DBusCallFlags = _FakeDBusCallFlags
+
+            def __init__(self, should_fail=False):
+                self._bus = _FakeBus(should_fail=should_fail)
+
+            def bus_get_sync(self, *_args):
+                return self._bus
+
+        launched = []
+
+        class _FakeShutil:
+            def __init__(self, available):
+                self._available = set(available)
+
+            def which(self, name):
+                return f"/usr/bin/{name}" if name in self._available else None
+
+        import io
+        import types
+
+        mod_ast = ast.Module(body=[func_node], type_ignores=[])
+        ns = {
+            "Gio": _FakeGio(should_fail=False),
+            "GLib": _FakeGLib,
+            "shutil": _FakeShutil([]),
+            "launch_cmd": lambda cmd: launched.append(cmd),
+            "sys": types.SimpleNamespace(stderr=io.StringIO()),
+        }
+        exec(compile(mod_ast, str(EASY_BAR), "exec"), ns)
+
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(
+            calls,
+            [("dbus", "com.system76.CosmicWorkspaces", "/com/system76/CosmicWorkspaces",
+              "com.system76.CosmicWorkspaces", "Show")],
+        )
+        self.assertEqual(launched, [])
+
+        # Falls back to cosmic-workspaces when D-Bus fails.
+        ns["Gio"] = _FakeGio(should_fail=True)
+        ns["shutil"] = _FakeShutil(["cosmic-workspaces", "cosmic-launcher"])
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(launched, [["cosmic-workspaces"]])
+
+        # Falls back to cosmic-launcher alt-tab when cosmic-workspaces binary is absent.
+        launched.clear()
+        ns["shutil"] = _FakeShutil(["cosmic-launcher"])
+        self.assertTrue(ns["open_windows_overview"]())
+        self.assertEqual(launched, [["cosmic-launcher", "alt-tab"]])
+
+        # Returns False gracefully when nothing is available.
+        launched.clear()
+        ns["shutil"] = _FakeShutil([])
+        self.assertFalse(ns["open_windows_overview"]())
+        self.assertEqual(launched, [])
+
+    def test_breeze_shares_poiema_weather_pill_and_drops_terra_applet(self):
+        breeze_wings = (
+            REPO_ROOT
+            / "files/usr/share/poiema/themes/breeze/com.system76.CosmicPanel.Panel/v1/plugins_wings"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("io.github.cosmic_utils.weather-applet", breeze_wings)
+
+        containerfile = (REPO_ROOT / "Containerfile").read_text(encoding="utf-8")
+        self.assertNotIn("cosmic-ext-applet-weather", containerfile)
+
+        easy_bar = (REPO_ROOT / "files/usr/bin/poiema-easy-bar").read_text(encoding="utf-8")
+        self.assertIn("--weather-only", easy_bar)
+        self.assertIn("org.poiema.WeatherPill", easy_bar)
+        self.assertIn("def _build_weather_menu(self, compact=False):", easy_bar)
+
+        apply_theme = (REPO_ROOT / "files/usr/bin/poiema-apply-theme").read_text(encoding="utf-8")
+        self.assertIn("poiema-weather-pill.desktop", apply_theme)
+        self.assertIn("Exec=/usr/bin/poiema-easy-bar --weather-only", apply_theme)
+
+        apply_bin = REPO_ROOT / "files/usr/bin/poiema-apply-theme"
+        themes_dir = REPO_ROOT / "files/usr/share/poiema/themes"
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config")
+            data = os.path.join(tmp, "data")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": tmp,
+                    "XDG_CONFIG_HOME": cfg,
+                    "XDG_DATA_HOME": data,
+                    "POIEMA_THEMES_DIR": str(themes_dir),
+                    "POIEMA_CONTRAST_BIN": "/bin/false",
+                }
+            )
+            easy_auto = os.path.join(cfg, "autostart", "poiema-easy-bar.desktop")
+            weather_auto = os.path.join(cfg, "autostart", "poiema-weather-pill.desktop")
+
+            for preset, expect_easy, expect_weather in (
+                ("easy-read", True, False),
+                ("breeze", False, True),
+                ("horizon", False, False),
+                ("ember", False, False),
+            ):
+                res = subprocess.run(
+                    [str(apply_bin), preset], env=env, capture_output=True, text=True
+                )
+                self.assertEqual(res.returncode, 0, f"{preset} failed: {res.stderr}")
+                self.assertEqual(os.path.isfile(easy_auto), expect_easy, preset)
+                self.assertEqual(os.path.isfile(weather_auto), expect_weather, preset)
+
+    def test_calendar_event_helpers_and_all_layout_continuity(self):
+        src_path = REPO_ROOT / "files/usr/bin/poiema-easy-bar"
+        src = src_path.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=str(src_path))
+        wanted = {
+            "sanitize_event_title",
+            "format_today_badge",
+            "_unfold_ics_lines",
+            "_parse_ics_dtstart",
+            "parse_ics_events",
+            "_load_local_ics_events_for_month",
+            "load_calendar_events_for_month",
+        }
+        selected = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in wanted
+        ]
+        mod = ast.Module(body=selected, type_ignores=[])
+        import datetime as _dt
+        ns = {
+            "os": os,
+            "datetime": _dt,
+            "MAX_ICS_BYTES": 2 * 1024 * 1024,
+            "MAX_ICS_FILES": 25,
+            "_load_eds_events_for_month": lambda _y, _m: (_ for _ in ()).throw(RuntimeError("no eds")),
+        }
+        exec(compile(mod, str(src_path), "exec"), ns)
+
+        # Sanitization & badge formatting
+        self.assertEqual(ns["sanitize_event_title"]("Dentist\\, Dr. Lee\x00\nCheckup"), "Dentist, Dr. Lee Checkup")
+        self.assertEqual(ns["sanitize_event_title"]("   "), "Untitled event")
+        long_title = ns["sanitize_event_title"]("A" * 120, max_len=20)
+        self.assertEqual(len(long_title), 20)
+        self.assertTrue(long_title.endswith("…"))
+        self.assertEqual(ns["format_today_badge"](0), "")
+        self.assertEqual(ns["format_today_badge"](-2), "")
+        self.assertEqual(ns["format_today_badge"]("2"), "")
+        self.assertEqual(ns["format_today_badge"](1), "• 1 today")
+        self.assertEqual(ns["format_today_badge"](3), "• 3 today")
+
+        # ICS parsing (folded line, all-day, timed, other month ignored, symlink skipped)
+        ics = (
+            "BEGIN:VCALENDAR\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART;VALUE=DATE:20270105\r\n"
+            "SUMMARY:Family Dinner\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:20270105T143000\r\n"
+            "SUMMARY:Doctor \r\n"
+            " Visit\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:20270210T090000\r\n"
+            "SUMMARY:Next Month\r\n"
+            "END:VEVENT\r\n"
+            "BEGIN:VEVENT\r\n"
+            "DTSTART:NOTADATE\r\n"
+            "SUMMARY:Bad Entry\r\n"
+            "END:VEVENT\r\n"
+            "END:VCALENDAR\r\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cal_dir = os.path.join(tmp, "system")
+            os.makedirs(cal_dir)
+            with open(os.path.join(cal_dir, "calendar.ics"), "w", encoding="utf-8") as fh:
+                fh.write(ics)
+            # Symlink must be ignored
+            outside = os.path.join(tmp, "secret.ics")
+            with open(outside, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270105\n"
+                    "SUMMARY:Symlink Secret\nEND:VEVENT\nEND:VCALENDAR\n"
+                )
+            os.symlink(outside, os.path.join(cal_dir, "linked.ics"))
+
+            by_day = ns["load_calendar_events_for_month"](2027, 1, ics_root=cal_dir)
+            self.assertEqual(list(by_day.keys()), [5])
+            self.assertEqual([e["title"] for e in by_day[5]], ["Family Dinner", "Doctor Visit"])
+            self.assertEqual([e["time_str"] for e in by_day[5]], ["All day", "2:30 PM"])
+
+        # Security: GTK labels must disable Pango markup interpretation
+        self.assertIn("set_use_markup(False)", src)
+
+        # All-layout continuity via poiema-apply-theme
+        apply_bin = REPO_ROOT / "files/usr/bin/poiema-apply-theme"
+        themes_dir = REPO_ROOT / "files/usr/share/poiema/themes"
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = os.path.join(tmp, "config")
+            data = os.path.join(tmp, "data")
+            env = os.environ.copy()
+            env.update(
+                {
+                    "HOME": tmp,
+                    "XDG_CONFIG_HOME": cfg,
+                    "XDG_DATA_HOME": data,
+                    "POIEMA_THEMES_DIR": str(themes_dir),
+                    "POIEMA_CONTRAST_BIN": "/bin/false",
+                }
+            )
+            cal_auto = os.path.join(cfg, "autostart", "poiema-calendar-pill.desktop")
+            for preset, expected_pos in (
+                ("easy-read", None),
+                ("breeze", "bottom-right"),
+                ("horizon", "top-center"),
+                ("ember", "top-center"),
+            ):
+                res = subprocess.run(
+                    [str(apply_bin), preset], env=env, capture_output=True, text=True
+                )
+                self.assertEqual(res.returncode, 0, f"{preset} failed: {res.stderr}")
+                if expected_pos is None:
+                    self.assertFalse(os.path.isfile(cal_auto), preset)
+                else:
+                    self.assertTrue(os.path.isfile(cal_auto), preset)
+                    with open(cal_auto, encoding="utf-8") as fh:
+                        content = fh.read()
+                    self.assertIn(f"--calendar-only --position={expected_pos}", content)
+
 
 if __name__ == "__main__":
     unittest.main()
