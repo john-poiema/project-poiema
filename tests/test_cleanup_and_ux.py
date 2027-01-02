@@ -419,7 +419,12 @@ class TestFreshInstallAndCleanup(unittest.TestCase):
         win_pos = source.index("right.append(windows_btn)")
         self.assertGreater(win_pos, clock_pos)
         self.assertIn('"Windows"', source)
-        self.assertIn("set_symbolic_image(self.windows_icon, \"focus-windows-symbolic\", variant)", source)
+        self.assertIn('Gtk.Image.new_from_icon_name("poiema-windows")', source)
+        self.assertIn('Gtk.Image.new_from_icon_name("poiema-power")', source)
+        for icon_name in ("poiema-windows", "poiema-power"):
+            for size in ("64x64", "128x128", "256x256", "512x512"):
+                icon_file = REPO_ROOT / "files" / "usr" / "share" / "icons" / "hicolor" / size / "apps" / f"{icon_name}.png"
+                self.assertTrue(icon_file.is_file(), f"Missing {icon_file}")
 
         # Load open_windows_overview without GTK and exercise D-Bus + fallbacks.
         tree = ast.parse(source, filename=str(EASY_BAR))
